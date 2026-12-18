@@ -4,9 +4,11 @@ Everything goes through testinfra's SSH backend, which keeps one connection open
 for the whole run, so the device only ever runs short BusyBox commands.
 """
 
+import json
 import re
 from functools import cached_property
 
+OPENUF_DIR = "/usr/lib/openuf"
 MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 
 
@@ -117,6 +119,44 @@ class Device:
         path = f"/sys/module/{module}/parameters/{name}"
         return self.sh(f"cat {path}") if self.has(path) else None
 
+    def kernel_taint(self):
+        """The kernel's taint flags, as the integer /proc/sys/kernel/tainted holds."""
+        return self.number("cat /proc/sys/kernel/tainted", "the kernel taint flags")
+
+    def module_trees(self):
+        """The kernel releases /lib/modules has a tree for."""
+        return self.lines("ls /lib/modules")
+
+    def kmod_package_versions(self):
+        """installed kmod package -> its version, as the package manager lists it."""
+        if self.ok("command -v apk >/dev/null"):
+            rows = self.lines("apk list --installed 'kmod-*' 2>/dev/null | cut -d' ' -f1")
+            pattern = r"^(kmod-.+?)-(\d[^-]*)-r\d+$"
+        else:
+            rows = self.lines("opkg list-installed 'kmod-*' 2>/dev/null | sed 's/ - /-/'")
+            pattern = r"^(kmod-.+?)-(\d[^-]*)(-\d+)?$"
+        versions = {}
+        for row in rows:
+            match = re.match(pattern, row)
+            if match:
+                versions[match.group(1)] = match.group(2)
+        return versions
+
+    def wifi_firmware_builds(self):
+        """The firmware build each ath11k device reported since boot, one entry per load."""
+        return re.findall(r"(\S+): fw_version \S+ .*?fw_build_id (\S+)",
+                          self.sh("dmesg | grep 'fw_build_id'"))
+
+    def nss_firmware_loaded(self):
+        """(file the NSS driver says it loaded, file /lib/firmware's default name points
+        to), or None where the driver does not say."""
+        match = re.search(r"loaded (qca-nss\d-retail[^ ,]*\.bin)", self.sh("dmesg | grep 'retail'"))
+        if not match:
+            return None
+        default = re.sub(r"-[\d.]+\.bin$", ".bin", match.group(1))
+        target = self.sh(f"readlink /lib/firmware/{default}") or default
+        return match.group(1), target
+
     # -- Wi-Fi -----------------------------------------------------------------
 
     def radios(self):
@@ -139,6 +179,49 @@ class Device:
     def bsses(self):
         """The hostapd BSS interfaces, as ubus names them."""
         return [b.removeprefix("hostapd.") for b in self.lines('ubus list "hostapd.*" 2>/dev/null')]
+
+    def bss_ubus_methods(self, bss):
+        """The methods hostapd's ubus object of a BSS offers."""
+        return re.findall(r'^\s*"(\w+)":', self.sh(f"ubus -v list hostapd.{bss}"), re.M)
+
+    def bss_control_answers(self, bss):
+        """True if hostapd's control socket of a BSS answers a ping."""
+        return self.sh(f"hostapd_cli -i {bss} ping") == "PONG"
+
+    def operating_channel_survey(self, bss):
+        """iw's survey of the channel a BSS is on: field name -> number."""
+        text = self.sh(f"iw dev {bss} survey dump")
+        in_use = text.split("[in use]", 1)
+        if len(in_use) < 2:
+            return {}
+        entry = in_use[1].split("frequency:", 1)[0]
+        return {name.strip(): int(value) for name, value in
+                re.findall(r"^\s*([a-z ]+):\s*(-?\d+)", entry, re.M)}
+
+    def client_station_dumps(self):
+        """mac -> the field names `iw station dump` gives for that client, on every
+        interface but the uplink (a dynamic VLAN client is listed on its VLAN interface)."""
+        text = self.sh(f"""
+            for interface in $(iw dev | awk '/Interface/{{print $2}}'); do
+                if [ "$interface" != "{self.uplink}" ]; then
+                    iw dev "$interface" station dump
+                fi
+            done""")
+        clients = {}
+        mac = None
+        for line in text.splitlines():
+            station = re.match(r"^Station ([0-9a-f:]{17})", line)
+            if station:
+                mac = station.group(1)
+                clients[mac] = set()
+            elif mac and ":" in line:
+                clients[mac].add(line.split(":", 1)[0].strip())
+        return clients
+
+    def regulatory_country(self):
+        """The global regulatory country iw reports, e.g. "DE", or "00" for world."""
+        match = re.search(r"^country (\w+):", self.sh("iw reg get"), re.M)
+        return match.group(1) if match else None
 
     def bss_enabled(self, bss):
         return '"status": "ENABLED"' in self.sh(f"ubus call hostapd.{bss} get_status")
@@ -165,6 +248,44 @@ class Device:
             elif current is not None:
                 current[key] = value
         return configs
+
+    def bss_vlans(self):
+        """bss -> {vid: VLAN interface} from the vlan_file of each BSS that has one."""
+        vlans = {}
+        for bss, config in self.bss_configs.items():
+            path = config.get("vlan_file")
+            if not path:
+                continue
+            for row in self.lines(f"cat {path} 2>/dev/null"):
+                vid, _, interface = row.partition(" ")
+                if vid.isdigit() and interface:
+                    vlans.setdefault(bss, {})[int(vid)] = interface.strip()
+        return vlans
+
+    def bss_client_vlans(self, bss):
+        """mac -> the VLAN ID hostapd gave each client of a BSS (0: none)."""
+        vlans, mac = {}, None
+        for line in self.lines(f"hostapd_cli -i {bss} all_sta"):
+            if re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", line):
+                mac = line
+                vlans[mac] = 0
+            elif mac and line.startswith("vlan_id="):
+                vlans[mac] = int(line.split("=", 1)[1])
+        return vlans
+
+    def station_on(self, interface, mac):
+        """True if the kernel has the station on that interface."""
+        return self.ok(f"iw dev {interface} station get {mac} >/dev/null 2>&1")
+
+    def bridge_of(self, interface):
+        """The bridge an interface is a port of, or None."""
+        return self.sh(f"basename $(readlink /sys/class/net/{interface}/master) 2>/dev/null") or None
+
+    def bridge_ports(self, bridge):
+        return self.lines(f"ls /sys/class/net/{bridge}/brif 2>/dev/null")
+
+    def interface_up(self, interface):
+        return self.sh(f"cat /sys/class/net/{interface}/operstate 2>/dev/null") in ("up", "unknown")
 
     def bss_pmf(self, bss):
         """ieee80211w of a BSS: 0 off, 1 optional, 2 required."""
@@ -207,6 +328,42 @@ class Device:
         """mac80211's debugfs directory of a station on an interface, or None."""
         return self.sh(f"ls -d /sys/kernel/debug/ieee80211/phy*/netdev:{interface}/stations/{mac}"
                        " 2>/dev/null | head -1") or None
+
+    def station_power_save(self):
+        """(interface, mac, state) of every client station ath11k tracks power save for:
+        state 0 awake, 1 dozing, 2 not tracked. The uplink's own peer is left out."""
+        rows = self.lines("""
+            for file in /sys/kernel/debug/ieee80211/phy*/netdev:*/stations/*/peer_ps_state; do
+                if [ -r "$file" ]; then
+                    station=$(dirname "$file")
+                    mac=$(basename "$station")
+                    interface=$(basename "$(dirname "$(dirname "$station")")" | cut -d: -f2)
+                    echo "$interface $mac $(cat "$file")"
+                fi
+            done""")
+        stations = []
+        for row in rows:
+            interface, mac, state = row.split()
+            if interface != self.uplink:
+                stations.append((interface, mac, state))
+        return stations
+
+    def openuf_power_save(self, stations):
+        """(interface, mac) -> what openUF would report the controller: "true", "false"
+        or "nil" (unknown), from openUF's own sta_powersave on the device."""
+        lines = "\n".join(f"{interface} {mac}" for interface, mac in stations)
+        rows = self.lines(f"""
+            cd {OPENUF_DIR} && printf '{lines}\\n' | lua -e '
+                local sysinfo = require("sysinfo")
+                for line in io.lines() do
+                    local interface, mac = line:match("(%S+) (%S+)")
+                    print(interface, mac, tostring(sysinfo.sta_powersave(interface, mac)))
+                end'""")
+        answers = {}
+        for row in rows:
+            interface, mac, answer = row.split()
+            answers[(interface, mac)] = answer
+        return answers
 
     def write(self, path, value, timeout_s=5):
         """Write a value to a sysfs or debugfs file; False if it failed or hung."""
@@ -265,6 +422,38 @@ class Device:
     def nss_debugfs(self):
         """The NSS driver's debugfs directory, or None."""
         return self.sh("ls -d /sys/kernel/debug/*.nss 2>/dev/null | head -1") or None
+
+    def nss_shapers(self):
+        """device -> the NSS firmware shaper's settings and counters (all integers)."""
+        if not self.nss_debugfs or not self.has(f"{self.nss_debugfs}/shaper"):
+            return {}
+        shapers = {}
+        for line in self.lines(f"cat {self.nss_debugfs}/shaper"):
+            name, _, rest = line.partition(" ")
+            shapers[name] = {key: int(value) for key, value in re.findall(r"(\w+)=(-?\d+)", rest)}
+        return shapers
+
+    def nss_multicast_refusals(self):
+        """reason -> how many multicast-to-unicast joins the NSS refused since boot."""
+        if not self.nss_debugfs or not self.has(f"{self.nss_debugfs}/wifi_me"):
+            return {}
+        text = self.sh(f"cat {self.nss_debugfs}/wifi_me")
+        refused = re.search(r"^refused:(.*)$", text, re.M)
+        if not refused:
+            return {}
+        return {key: int(value) for key, value in re.findall(r"(\w+) (\d+)", refused.group(1))}
+
+    def json_file(self, path):
+        """A JSON file on the device, parsed, or None where it is missing or unreadable."""
+        if not self.has(path):
+            return None
+        try:
+            return json.loads(self.sh(f"cat {path}"))
+        except ValueError:
+            return None
+
+    def file_age_s(self, path):
+        return self.clock() - self.number(f"date -r {path} +%s", f"the age of {path}")
 
     def nss_log_position(self):
         """How many lines the NSS firmware has logged since it started: the ones the

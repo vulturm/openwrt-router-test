@@ -39,6 +39,9 @@ class FakeHost:
                 return SimpleNamespace(stdout=out, rc=0)
         return SimpleNamespace(stdout="", rc=1)
 
+    def file(self, path):
+        return SimpleNamespace(exists=True)
+
 
 def test_soc_dp_counters_are_named_by_section():
     counters = Device(FakeHost({"soc_dp_stats": SOC_DP_STATS})).soc_dp_counters()
@@ -87,3 +90,103 @@ def test_ssids_are_read_quoted_or_in_hex():
     device = Device(FakeHost({"hostapd-": HOSTAPD_CONF}))
     assert device.bss_ssid("wlan0") == "home \U0001F3E0"
     assert device.bss_ssid("wlan0-1") == "guest"
+
+
+def test_station_power_save_leaves_out_the_uplink():
+    device = Device(FakeHost({
+        "peer_ps_state": "phy0-ap0 00:00:5e:00:53:01 1\nphy2-sta0 00:00:5e:00:53:02 0\n",
+    }))
+    device.__dict__["uplink"] = "phy2-sta0"
+    assert device.station_power_save() == [("phy0-ap0", "00:00:5e:00:53:01", "1")]
+
+
+def test_openuf_power_save_answers_per_station():
+    device = Device(FakeHost({"sta_powersave": "phy0-ap0 00:00:5e:00:53:01 true\n"
+                                               "phy1-ap0 00:00:5e:00:53:02 nil\n"}))
+    answers = device.openuf_power_save([("phy0-ap0", "00:00:5e:00:53:01"),
+                                        ("phy1-ap0", "00:00:5e:00:53:02")])
+    assert answers == {("phy0-ap0", "00:00:5e:00:53:01"): "true",
+                       ("phy1-ap0", "00:00:5e:00:53:02"): "nil"}
+
+
+SURVEY = """Survey data from phy0-ap0
+	frequency:			5200 MHz
+	noise:				-105 dBm
+Survey data from phy0-ap0
+	frequency:			5220 MHz [in use]
+	noise:				-110 dBm
+	channel active time:		2363061 ms
+	channel busy time:		138076 ms
+	channel transmit time:		8271 ms
+Survey data from phy0-ap0
+	frequency:			5240 MHz
+"""
+
+
+def test_operating_channel_survey_reads_only_the_channel_in_use():
+    survey = Device(FakeHost({"survey dump": SURVEY})).operating_channel_survey("phy0-ap0")
+    assert survey == {"noise": -110, "channel active time": 2363061,
+                      "channel busy time": 138076, "channel transmit time": 8271}
+
+
+def test_client_station_dumps_name_each_clients_fields():
+    dump = ("Station 00:00:5e:00:53:01 (on phy1-ap2-20)\n"
+            "\tinactive time:\t203120 ms\n\tsignal:  \t-40 dBm\n"
+            "\ttx bitrate:\t206.5 MBit/s HE-MCS 8\n")
+    device = Device(FakeHost({"station dump": dump}))
+    device.__dict__["uplink"] = "phy2-sta0"
+    assert device.client_station_dumps() == {
+        "00:00:5e:00:53:01": {"inactive time", "signal", "tx bitrate"}}
+
+
+def test_nss_shapers_are_read_per_device():
+    line = ("phy2-sta0 if=35 rate=403480 burst=201740 target=5000 interval=100000 "
+            "codel_drops=0 peak_sojourn_ms=1\n")
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "shaper": line}))
+    shaper = device.nss_shapers()["phy2-sta0"]
+    assert shaper["rate"] == 403480
+    assert shaper["interval"] == 100000
+    assert shaper["peak_sojourn_ms"] == 1
+
+
+def test_nss_multicast_refusals_are_read_by_reason():
+    text = "joins 0 leaves 0\nrefused: no_core 0 no_peer 2 host 0\nvdevs 31-32\n"
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "wifi_me": text}))
+    assert device.nss_multicast_refusals() == {"no_core": 0, "no_peer": 2, "host": 0}
+
+
+def test_bss_vlans_come_from_each_vlan_file():
+    device = Device(FakeHost({
+        "hostapd-*.conf": "interface=phy0-ap0\nvlan_file=/var/run/hostapd-phy0-ap0.vlan\n"
+                          "bss=phy0-ap1\n",
+        "hostapd-phy0-ap0.vlan": "20 phy0-ap0-20\n21 phy0-ap0-21\n",
+    }))
+    assert device.bss_vlans() == {"phy0-ap0": {20: "phy0-ap0-20", 21: "phy0-ap0-21"}}
+
+
+def test_kmod_package_versions_from_apk():
+    listing = ("kmod-ath11k-7.3.8.7.2-r37\nkmod-nss-wifi-drv-7.3.8-r13\n")
+    device = Device(FakeHost({"command -v apk": "", "apk list": listing}))
+    assert device.kmod_package_versions() == {"kmod-ath11k": "7.3.8.7.2",
+                                              "kmod-nss-wifi-drv": "7.3.8"}
+
+
+def test_wifi_firmware_builds_name_device_and_build():
+    log = ("[   17.9] ath11k c000000.wifi: fw_version 0x2c0204a5 fw_build_timestamp "
+           "2024-10-04 16:07 fw_build_id WLAN.HK.2.12-01460-QCAHKSWPL_SILICONZ-1\n")
+    device = Device(FakeHost({"fw_build_id": log}))
+    assert device.wifi_firmware_builds() == [("c000000.wifi",
+                                              "WLAN.HK.2.12-01460-QCAHKSWPL_SILICONZ-1")]
+
+
+def test_nss_firmware_loaded_against_the_default_link():
+    log = "[ 23.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-12.5.bin, line 12.5\n"
+    device = Device(FakeHost({"readlink": "qca-nss0-retail-12.5.bin", "retail": log}))
+    assert device.nss_firmware_loaded() == ("qca-nss0-retail-12.5.bin", "qca-nss0-retail-12.5.bin")
+
+
+def test_bss_client_vlans_per_station():
+    out = ("00:00:5e:00:53:01\nflags=[AUTH][ASSOC]\nvlan_id=20\n"
+           "00:00:5e:00:53:02\nflags=[AUTH][ASSOC]\n")
+    device = Device(FakeHost({"all_sta": out}))
+    assert device.bss_client_vlans("phy1-ap2") == {"00:00:5e:00:53:01": 20, "00:00:5e:00:53:02": 0}
