@@ -1,5 +1,6 @@
 """hostapd"""
 
+import json
 from collections import defaultdict
 
 import pytest
@@ -85,7 +86,10 @@ def test_neighbor_reports_are_ready(device, bsses, report):
         pytest.skip("no BSS has 802.11k neighbor reports on")
     without_own = [b for b in on if "value" not in device.sh(f"ubus call hostapd.{b} rrm_nr_get_own")]
     assert not without_own, f"no own neighbor report on {', '.join(without_own)}"
-    empty = [b for b in on if device.sh(f"ubus call hostapd.{b} rrm_nr_list").count("value") == 0]
+    neighbors = {b: len(json.loads(device.sh(f"ubus call hostapd.{b} rrm_nr_list") or "{}").get("list", []))
+                 for b in on}
+    empty = [b for b, count in neighbors.items() if not count]
     if empty:
         report.warn(f"an empty neighbor list on {', '.join(empty)}: clients learn of no other AP")
-    report.note(f"{len(on)} BSSes")
+    else:
+        report.note(f"{len(on)} BSSes, {min(neighbors.values())}-{max(neighbors.values())} neighbors each")
