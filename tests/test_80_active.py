@@ -85,3 +85,21 @@ def test_uplink_recovers_from_a_block_ack_reset(device, settings, uplink_station
     assert after >= MIN_UPLOAD_KEPT * before, \
         f"upload {after:.0f} Mbit/s after the reset, {before:.0f} before: the block-ack session is not back"
     report.note(f"upload {before:.0f} -> {after:.0f} Mbit/s, {settings['ping_count']} pings, none lost")
+
+
+def test_uplink_carries_a_fair_share_of_its_phy_rate(device, settings, iperf_server, report):
+    """The uplink sends at a fair share of its PHY rate (block-ack aggregation works)"""
+    # Without aggregation each frame waits for its own acknowledgement: a link
+    # at 650 Mbit/s PHY then carries about 100. With it, half or more.
+    if not device.uplink:
+        pytest.skip("no wireless uplink")
+    if iperf_server is None:
+        pytest.skip("no iperf3 on this machine")
+    phy = device.uplink_station().get("tx_bitrate")
+    mbps = upload(device, iperf_server)
+    if phy is None or mbps is None:
+        pytest.skip("the uplink's PHY rate or the upload could not be read")
+    share = mbps / phy
+    assert share >= settings["min_uplink_share"], \
+        f"{mbps:.0f} of {phy:.0f} Mbit/s PHY ({share:.0%}): aggregation is probably off"
+    report.note(f"{mbps:.0f} of {phy:.0f} Mbit/s PHY ({share:.0%})")
