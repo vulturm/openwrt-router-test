@@ -13,7 +13,7 @@ import testinfra
 from devtest import config
 from devtest.device import Device
 
-SSH_OPTIONS = "-o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
+SSH_OPTIONS = "-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
 COLOURS = {"PASS": "green", "WARN": "yellow", "FAIL": "red", "SKIP": "white"}
 
 
@@ -73,8 +73,14 @@ def connect(target):
     if not target:
         pytest.exit("say which device: make test HOST=root@192.0.2.10", returncode=2)
     host = testinfra.get_host(f"ssh://{target}", ssh_extra_args=SSH_OPTIONS, controlpersist=300)
-    if host.run("true").rc != 0:
-        pytest.exit(f"cannot log in to {target} over SSH. Is it up, and does this machine hold its key?",
+    try:
+        answered = host.run("true").rc == 0
+        why = ""
+    except RuntimeError as e:  # testinfra raises on ssh's own exit code, 255
+        answered, why = False, getattr(e.args[0], "stderr", "") if e.args else ""
+    if not answered:
+        pytest.exit(f"cannot log in to {target} over SSH: {why.strip() or 'no answer'}\n"
+                    "Is it up, and does this machine hold a key it accepts? (ssh-copy-id, or ssh -A from one that does)",
                     returncode=2)
     return Device(host)
 

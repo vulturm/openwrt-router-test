@@ -69,6 +69,29 @@ class Device:
         except KeyError as e:
             raise DeviceReadError(f"/proc/meminfo has no {e}") from e
 
+    @cached_property
+    def image(self):
+        """What tells one build from another: the OpenWrt revision and the
+        kernel's build time (two builds of one commit share the revision)."""
+        return f"{self.revision} {self.sh('uname -v')}"
+
+    def kernel_memory_kb(self):
+        """The /proc/meminfo fields a leak shows in, in kB."""
+        rows = dict(re.findall(r"^(\w+):\s+(\d+) kB", self.sh("cat /proc/meminfo"), re.M))
+        return {name: int(rows[name]) for name in ("MemAvailable", "Slab", "SUnreclaim", "Percpu") if name in rows}
+
+    def uplink_station(self):
+        """The uplink's link as `iw station dump` counts it since it associated:
+        signal, bitrates, and the share of frames sent again."""
+        text = self.sh(f"iw dev {self.uplink} station dump")
+        def field(name, pattern=r"(-?[\d.]+)"):
+            match = re.search(rf"^\s*{name}:\s*{pattern}", text, re.M)
+            return float(match.group(1)) if match else None
+        packets, retries = field("tx packets"), field("tx retries")
+        return {"signal": field("signal avg"), "tx_bitrate": field("tx bitrate"), "rx_bitrate": field("rx bitrate"),
+                "tx_retry_pct": round(100 * retries / packets, 1) if packets and retries is not None else None,
+                "connected_s": field("connected time")}
+
     def dmesg(self, pattern):
         """Kernel log lines matching an extended regex."""
         return self.lines(f"dmesg | grep -E '{pattern}'")

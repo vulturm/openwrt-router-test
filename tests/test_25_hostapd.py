@@ -89,7 +89,9 @@ def test_neighbor_reports_are_ready(device, bsses, report):
     neighbors = {b: len(json.loads(device.sh(f"ubus call hostapd.{b} rrm_nr_list") or "{}").get("list", []))
                  for b in on}
     empty = [b for b, count in neighbors.items() if not count]
-    if empty:
+    if empty and device.uptime_s() < 600:
+        report.note(f"empty on {', '.join(empty)}, but the device is only {device.uptime_s() // 60} min up")
+    elif empty:
         report.warn(f"an empty neighbor list on {', '.join(empty)}: clients learn of no other AP")
     else:
         report.note(f"{len(on)} BSSes, {min(neighbors.values())}-{max(neighbors.values())} neighbors each")

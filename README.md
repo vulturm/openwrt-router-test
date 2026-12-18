@@ -39,6 +39,17 @@ the device could not be reached, so a deploy script can stop on it.
   back in 5 minutes. Crash tests keep 10.5 minutes apart, as the NSS firmware
   stays halted after more than 3 errors in 10 minutes.
 
+## Compared with the previous image
+
+Every run keeps what it measured in `results/<device>/history.jsonl` (not in
+git): unreclaimable slab, available memory, and the uplink's signal, rates and
+retries. The checks in `test_75_history.py` compare this image with the last
+other image measured at a similar uptime, since memory settles over hours. So
+run `make test` on the old image before flashing, and at the same uptime on the
+new one. The uplink counts only at a like signal: its geometry is fixed, so a
+lower rate there points at the build; a client's link points at where its
+owner stands.
+
 ## Reading the results
 
 After pytest's own output comes a table, one line per check:

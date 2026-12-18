@@ -7,6 +7,10 @@ min_free_mb = 60                  # less available memory than this fails
 max_clock_skew_s = 5              # device clock against this machine's
 max_inform_age_s = 120            # the AP's controller must have answered this recently
 max_crash_recovery_s = 120         # make crash: the network must be back within this
+max_slab_growth_mb = 8             # vs the previous image: more unreclaimable slab than this fails
+uplink_signal_tolerance_db = 4     # vs the previous image: a bigger signal change is not comparable
+uplink_rate_tolerance = 0.3        # vs the previous image: a rate this much lower warns
+uplink_retry_tolerance_pct = 10    # vs the previous image: this many more points of retries warns
 delta_window_s = 15               # error counters are read twice, this far apart
 
 # make soak: how often to sample, and how much memory may go per hour.
