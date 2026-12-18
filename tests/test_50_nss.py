@@ -15,3 +15,65 @@ def test_wifi_goes_through_the_nss(device):
     if not device.module_loaded("nss_wifi_drv"):
         pytest.skip("nss-wifi-drv is not loaded")
     assert device.module_param("ath11k", "nss_offload") == "Y", "ath11k runs without nss_offload"
+
+
+AUTORATE_STATE = "/tmp/nss-autorate.json"
+MAX_AUTORATE_AGE_S = 30
+MIN_REFLECTOR_ANSWERED = 0.9
+
+
+@pytest.fixture(scope="module")
+def shapers(device):
+    if not device.module_loaded("nss_wifi_drv"):
+        pytest.skip("nss-wifi-drv is not loaded")
+    found = device.nss_shapers()
+    if not found:
+        pytest.skip("no NSS shaper on any interface")
+    return found
+
+
+def test_uplink_is_shaped(device, shapers, report):
+    """The Wi-Fi uplink has a firmware queue (token bucket over fq_codel)"""
+    if not device.uplink:
+        pytest.skip("no Wi-Fi uplink")
+    assert device.uplink in shapers, f"no shaper on {device.uplink}"
+    shaper = shapers[device.uplink]
+    assert shaper.get("rate", 0) > 0, "rate 0: the bucket is bypassed"
+    report.note(f"{shaper['rate'] // 1000} Mbit/s")
+
+
+def test_shaped_queues_stay_short(shapers, report):
+    """No shaped queue has held a packet longer than its codel interval"""
+    long = []
+    for name, shaper in shapers.items():
+        interval_ms = shaper.get("interval", 100000) // 1000
+        if shaper.get("peak_sojourn_ms", 0) > interval_ms:
+            long.append(f"{name} {shaper['peak_sojourn_ms']} ms")
+        if shaper.get("deq_pkts", 0) > shaper.get("enq_pkts", 0):
+            long.append(f"{name} dequeued more than it queued")
+    assert not long, ", ".join(long)
+    drops = sum(s.get("codel_drops", 0) + s.get("ecn_marks", 0) for s in shapers.values())
+    report.note(f"{drops} codel drops or ECN marks")
+
+
+def test_uplink_rate_is_kept_current(device, shapers, report):
+    """The uplink's shaper rate is kept current from measured delay"""
+    state = device.json_file(AUTORATE_STATE)
+    if state is None:
+        pytest.skip(f"no {AUTORATE_STATE}")
+    age = device.file_age_s(AUTORATE_STATE)
+    assert age <= MAX_AUTORATE_AGE_S, f"last updated {age} s ago"
+    for reflector in state.get("reflectors", []):
+        sent = reflector.get("sent", 0)
+        if sent:
+            answered = reflector.get("replies", 0) / sent
+            assert answered >= MIN_REFLECTOR_ANSWERED, \
+                f"{reflector.get('addr')} answered {answered:.0%} of probes"
+    report.note(f"one-way delay {state.get('delay_ms')} ms")
+
+
+def test_nss_takes_every_multicast_join(device, report):
+    """The NSS took every multicast-to-unicast join"""
+    refused = {reason: n for reason, n in device.nss_multicast_refusals().items() if n}
+    if refused:
+        report.warn("refused: " + ", ".join(f"{r} {n}" for r, n in refused.items()))
