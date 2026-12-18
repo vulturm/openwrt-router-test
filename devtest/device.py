@@ -84,13 +84,23 @@ class Device:
         """The uplink's link as `iw station dump` counts it since it associated:
         signal, bitrates, and the share of frames sent again."""
         text = self.sh(f"iw dev {self.uplink} station dump")
-        def field(name, pattern=r"(-?[\d.]+)"):
-            match = re.search(rf"^\s*{name}:\s*{pattern}", text, re.M)
+
+        def number(name):
+            match = re.search(rf"^\s*{name}:\s*(-?[\d.]+)", text, re.M)
             return float(match.group(1)) if match else None
-        packets, retries = field("tx packets"), field("tx retries")
-        return {"signal": field("signal avg"), "tx_bitrate": field("tx bitrate"), "rx_bitrate": field("rx bitrate"),
-                "tx_retry_pct": round(100 * retries / packets, 1) if packets and retries is not None else None,
-                "connected_s": field("connected time")}
+
+        packets = number("tx packets")
+        retries = number("tx retries")
+        retry_pct = None
+        if packets and retries is not None:
+            retry_pct = round(100 * retries / packets, 1)
+        return {
+            "signal": number("signal avg"),
+            "tx_bitrate": number("tx bitrate"),
+            "rx_bitrate": number("rx bitrate"),
+            "tx_retry_pct": retry_pct,
+            "connected_s": number("connected time"),
+        }
 
     def dmesg(self, pattern):
         """Kernel log lines matching an extended regex."""
@@ -113,13 +123,18 @@ class Device:
         return self.lines("ls /sys/class/ieee80211")
 
     def radios_without_interface_up(self):
-        return self.lines("""for p in /sys/class/ieee80211/*; do
-            n=${p##*/}; up=no
-            for i in /sys/class/net/*; do
-                [ "$(cat $i/phy80211/name 2>/dev/null)" = "$n" ] && [ "$(cat $i/operstate)" = up ] && up=yes
-            done
-            [ $up = yes ] || echo $n
-        done""")
+        """The radios none of whose interfaces is up."""
+        up = set()
+        for row in self.lines("""
+            for interface in /sys/class/net/*; do
+                if [ -e "$interface/phy80211/name" ]; then
+                    echo "$(cat "$interface/phy80211/name") $(cat "$interface/operstate")"
+                fi
+            done"""):
+            radio, state = row.split()
+            if state == "up":
+                up.add(radio)
+        return [radio for radio in self.radios() if radio not in up]
 
     def bsses(self):
         """The hostapd BSS interfaces, as ubus names them."""
@@ -219,9 +234,18 @@ class Device:
 
     def ath11k_radio_settings(self, name):
         """phy -> value of an ath11k debugfs file of each radio."""
-        rows = self.lines(f"for f in /sys/kernel/debug/ieee80211/phy*/ath11k/{name}; do "
-                          "[ -r $f ] && echo \"$(echo $f | cut -d/ -f6) $(cat $f)\"; done")
-        return dict(row.split(maxsplit=1) for row in rows)
+        rows = self.lines(f"""
+            for file in /sys/kernel/debug/ieee80211/phy*/ath11k/{name}; do
+                if [ -r "$file" ]; then
+                    phy=$(echo "$file" | cut -d/ -f6)
+                    echo "$phy $(cat "$file")"
+                fi
+            done""")
+        settings = {}
+        for row in rows:
+            phy, value = row.split(maxsplit=1)
+            settings[phy] = value
+        return settings
 
     def soc_dp_counters(self):
         """{"<section> <name>": count} from every ath11k soc_dp_stats, e.g.
@@ -245,10 +269,16 @@ class Device:
     def nss_log_position(self):
         """How many lines the NSS firmware has logged since it started: the ones the
         ring buffer dropped plus the sequence number of its newest line."""
-        text = self.sh(f"head -1 {self.nss_debugfs}/log; tail -1 {self.nss_debugfs}/log")
-        dropped = re.search(r"\[(\d+) lines arrived faster", text)
-        newest = re.findall(r"^\[(\d+)\]", text, re.M)
-        return (int(dropped.group(1)) if dropped else 0) + (int(newest[-1]) if newest else 0)
+        first_line = self.sh(f"head -1 {self.nss_debugfs}/log")
+        last_line = self.sh(f"tail -1 {self.nss_debugfs}/log")
+        dropped = re.search(r"\[(\d+) lines arrived faster", first_line)
+        newest = re.match(r"\[(\d+)\]", last_line)
+        position = 0
+        if dropped:
+            position += int(dropped.group(1))
+        if newest:
+            position += int(newest.group(1))
+        return position
 
     def nss_log_tail(self, lines):
         return self.lines(f"tail -{int(lines)} {self.nss_debugfs}/log")
@@ -258,10 +288,14 @@ class Device:
         text = self.sh(f"cat {self.nss_debugfs}/flows")
         counters = {}
         for line in text.splitlines():
-            if line.startswith(("rejected", "destroy", "bridged rejected")):
-                prefix = line.split()[0] if not line.startswith("bridged") else "bridged"
-                for name, value in re.findall(r"([a-z-]+) (\d+)", line):
-                    counters[f"{prefix} {name}"] = int(value)
+            if line.startswith("bridged rejected"):
+                prefix = "bridged"
+            elif line.startswith(("rejected", "destroy")):
+                prefix = line.split()[0]
+            else:
+                continue
+            for name, value in re.findall(r"([a-z-]+) (\d+)", line):
+                counters[f"{prefix} {name}"] = int(value)
         return counters
 
     def kernel_log_position(self):

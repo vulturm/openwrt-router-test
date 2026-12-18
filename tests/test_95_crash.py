@@ -15,22 +15,40 @@ pytestmark = pytest.mark.crash
 # tests keep this far apart; any crash tool can share /tmp/last-crash-test.
 PAUSE_S = 630
 RESULT = "/tmp/devtest-crash.result"
+# Back means 20 pings in a row answered; `back` is when the first of them was.
 SCRIPT = """
-seconds() {{ cut -d. -f1 /proc/uptime; }}
+seconds() {{
+    cut -d. -f1 /proc/uptime
+}}
+
 rm -f {result}
 seconds > /tmp/last-crash-test
 start=$(seconds)
 echo assert > "$(ls /sys/kernel/debug/ath11k/*/simulate_fw_crash | head -1)"
 sleep 5
-good=0
+
+answered=0
 while [ $(( $(seconds) - start )) -lt 300 ]; do
     if ping -c1 -W1 {gateway} >/dev/null 2>&1; then
-        [ $good = 0 ] && back=$(( $(seconds) - start ))
-        good=$((good + 1)); [ $good -ge 20 ] && break
-    else good=0; fi
+        if [ $answered = 0 ]; then
+            back=$(( $(seconds) - start ))
+        fi
+        answered=$((answered + 1))
+        if [ $answered -ge 20 ]; then
+            break
+        fi
+    else
+        answered=0
+    fi
     sleep 1
 done
-if [ $good -lt 20 ]; then logread > /root/devtest-crash-failed.log; sync; reboot; exit; fi
+
+if [ $answered -lt 20 ]; then
+    logread > /root/devtest-crash-failed.log
+    sync
+    reboot
+    exit
+fi
 echo $back > {result}
 """
 
@@ -46,9 +64,11 @@ def crash(device, settings):
     before = {"boot": device.boot_id(), "kernel": device.kernel_log_position(),
               "power": device.tx_powers(), "bsses": device.bsses()}
     script = SCRIPT.format(result=RESULT, gateway=settings["gateway"] or device.default_gateway())
-    assert device.ok(f"cat > /tmp/devtest-crash.sh <<'END'\n{script}\nEND\n"
-                     "sh -n /tmp/devtest-crash.sh && (setsid sh /tmp/devtest-crash.sh >/dev/null 2>&1 </dev/null &)"), \
-        "could not start the crash on the device"
+    copied = device.ok(f"cat > /tmp/devtest-crash.sh <<'END'\n{script}\nEND\nsh -n /tmp/devtest-crash.sh")
+    assert copied, "could not copy the crash script to the device"
+    # Detached, so it outlives this SSH session, which drops with the network.
+    started = device.ok("setsid sh /tmp/devtest-crash.sh >/dev/null 2>&1 </dev/null &")
+    assert started, "could not start the crash on the device"
     deadline = time.monotonic() + 900
     while not device.ok(f"test -s {RESULT}"):
         boot = device.boot_id()

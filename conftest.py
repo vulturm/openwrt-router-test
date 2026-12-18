@@ -81,16 +81,25 @@ def connect(target):
     host = testinfra.get_host(f"ssh://{target}", ssh_extra_args=SSH_OPTIONS, controlpersist=300,
                               controlpath=os.path.join(control_dir, "socket"))
     host.control_dir = control_dir
-    try:
-        answered = host.run("true").rc == 0
-        why = ""
-    except RuntimeError as e:  # testinfra raises on ssh's own exit code, 255
-        answered, why = False, getattr(e.args[0], "stderr", "") if e.args else ""
-    if not answered:
-        pytest.exit(f"cannot log in to {target} over SSH: {why.strip() or 'no answer'}\n"
+    why = login_problem(host)
+    if why:
+        pytest.exit(f"cannot log in to {target} over SSH: {why}\n"
                     "Is it up, and does this machine hold a key it accepts? (ssh-copy-id, or ssh -A from one that does)",
                     returncode=2)
     return Device(host)
+
+
+def login_problem(host):
+    """None when a command runs on the host, else what SSH said."""
+    try:
+        result = host.run("true")
+    except RuntimeError as error:
+        # testinfra raises when ssh itself fails (exit code 255).
+        result = error.args[0] if error.args else None
+    if result is not None and result.rc == 0:
+        return None
+    said = getattr(result, "stderr", "").strip()
+    return said or "no answer"
 
 
 def pytest_sessionstart(session):

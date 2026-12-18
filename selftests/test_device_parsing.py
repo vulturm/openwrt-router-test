@@ -23,8 +23,8 @@ rejected not-ours 0 key 1 interface 0 action 0 no-mac 0 no-ct 0 firmware 0
 bridged rejected port 0 vlan 0 ct 0 full 4 firmware 0 prio 0
 """
 
-NSS_LOG = """[12440 lines arrived faster than they could be kept]
-[1024] Warn: trap[739]: Calling handler 40096E80."""
+NSS_LOG_FIRST = "[12440 lines arrived faster than they could be kept]"
+NSS_LOG_LAST = "[1024] Warn: trap[739]: Calling handler 40096E80."
 
 
 class FakeHost:
@@ -57,7 +57,8 @@ def test_nss_flow_counters_keep_rejections_and_losses():
 
 
 def test_nss_log_position_counts_dropped_lines():
-    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "/log": NSS_LOG}))
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss",
+                                  "head -1": NSS_LOG_FIRST, "tail -1": NSS_LOG_LAST}))
     assert device.nss_log_position() == 12440 + 1024
 
 
