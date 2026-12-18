@@ -387,6 +387,22 @@ class Device:
         match = re.search(r"([\d.]+)% packet loss", out)
         return float(match.group(1)) if match else 100.0
 
+    def ssh_client_address(self):
+        """The address this machine reaches the device from, as the device sees it."""
+        return self.sh("echo $SSH_CLIENT").split(" ")[0] or None
+
+    def upload_mbps(self, server, port, seconds):
+        """Mbit/s the device sends to an iperf3 server in 4 streams, as the server received them,
+        or None where iperf3 is missing or the run failed."""
+        if not self.ok("command -v iperf3 >/dev/null"):
+            return None
+        out = self.sh(f"iperf3 -c {server} -p {port} -t {int(seconds)} -P 4 2>&1")
+        match = re.search(r"^\[SUM\].*?([\d.]+) (K|M|G)bits/sec\s+receiver", out, re.M)
+        if not match:
+            return None
+        scale = {"K": 0.001, "M": 1, "G": 1000}[match.group(2)]
+        return float(match.group(1)) * scale
+
     # -- ath11k ----------------------------------------------------------------
 
     def ath11k_radio_settings(self, name):

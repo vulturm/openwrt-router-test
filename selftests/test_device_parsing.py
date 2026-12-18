@@ -190,3 +190,10 @@ def test_bss_client_vlans_per_station():
            "00:00:5e:00:53:02\nflags=[AUTH][ASSOC]\n")
     device = Device(FakeHost({"all_sta": out}))
     assert device.bss_client_vlans("phy1-ap2") == {"00:00:5e:00:53:01": 20, "00:00:5e:00:53:02": 0}
+
+
+def test_upload_mbps_reads_the_receivers_sum():
+    out = ("[SUM]   0.00-5.00   sec   250 MBytes   419 Mbits/sec    0             sender\n"
+           "[SUM]   0.00-5.03   sec   247 MBytes   412 Mbits/sec                  receiver\n")
+    device = Device(FakeHost({"command -v iperf3": "", "iperf3 -c": out}))
+    assert device.upload_mbps("192.0.2.1", 5299, 5) == 412.0
