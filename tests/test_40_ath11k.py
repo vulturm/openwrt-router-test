@@ -1,0 +1,44 @@
+"""ath11k"""
+
+import pytest
+
+STUCK_STATION = r"station [0-9a-f:]+ acknowledged none"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def ath11k(device):
+    if not device.module_loaded("ath11k"):
+        pytest.skip("ath11k is not loaded")
+
+
+def test_firmware_has_not_crashed(device, report):
+    """The Wi-Fi firmware has not crashed since boot"""
+    crashes = device.dmesg("firmware crashed")
+    if crashes:
+        report.warn(f"{len(crashes)} crashes since boot (expected only after a crash test)")
+
+
+def test_station_power_save_is_tracked(device, report):
+    """Station power save is tracked on every radio"""
+    if device.module_param("ath11k", "peer_ps_state") is None:
+        pytest.skip("this build has no peer_ps_state")
+    settings = device.ath11k_radio_settings("ps_state_enable")
+    off = [phy for phy, value in settings.items() if value != "1"]
+    assert settings, "no radio has ps_state_enable"
+    assert not off, f"off on {', '.join(off)}"
+    report.note(f"{len(settings)} radios")
+
+
+def test_no_station_stopped_acknowledging(device, report):
+    """No station stopped acknowledging what the NSS sends"""
+    stuck = sorted({line.split("station ")[1].split()[0] for line in device.dmesg(STUCK_STATION)})
+    if stuck:
+        report.warn(f"stuck at least once since boot: {', '.join(stuck)}")
+
+
+def test_rx_refill_rings(device, report):
+    """RX refill rings kept buffers"""
+    counts = device.rx_refill_empty()
+    if counts is None:
+        pytest.skip("this build does not count it")
+    report.note(f"found empty {'/'.join(map(str, counts))} times per radio; a few at boot are normal")

@@ -1,0 +1,14 @@
+# What "healthy" means for the device under test. Every value can be
+# overridden from the environment as DEVTEST_<NAME>, e.g. DEVTEST_GATEWAY=10.0.0.1.
+
+gateway = ""                      # pinged from the device; empty = its default route
+ping_count = 20                   # pings, 0.2 s apart; any loss fails
+min_free_mb = 60                  # less available memory than this fails
+max_clock_skew_s = 5              # device clock against this machine's
+max_inform_age_s = 120            # the AP's controller must have answered this recently
+max_crash_recovery_s = 120         # make crash: the network must be back within this
+delta_window_s = 15               # error counters are read twice, this far apart
+
+# make soak: how often to sample, and how much memory may go per hour.
+soak_every_s = 60
+soak_max_loss_mb_per_hour = 8

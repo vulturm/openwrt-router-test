@@ -1,0 +1,147 @@
+"""pytest wiring: the device fixture, the settings, and a results table people can read.
+
+Each test module is one suite (its docstring is the suite's title) and each test's
+docstring is the line shown for it. A test explains itself with `report.note(...)`
+(shown beside a pass) or `report.warn(...)` (a pass that deserves a look).
+"""
+
+import os
+
+import pytest
+import testinfra
+
+from devtest import config
+from devtest.device import Device
+
+SSH_OPTIONS = "-o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
+COLOURS = {"PASS": "green", "WARN": "yellow", "FAIL": "red", "SKIP": "white"}
+
+
+def pytest_addoption(parser):
+    group = parser.getgroup("devtest")
+    group.addoption("--device", default=os.environ.get("DEVTEST_HOST"),
+                    help="the device to check, as user@address (or DEVTEST_HOST)")
+    group.addoption("--soak-minutes", type=int, default=30, help="how long `make soak` watches memory")
+
+
+# -- fixtures --------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def settings():
+    return config.load()
+
+
+@pytest.fixture(scope="session")
+def device(request):
+    """The device under test, connected on first use so the selftests need none."""
+    cfg = request.config
+    if DEVICE_KEY not in cfg.stash:
+        cfg.stash[DEVICE_KEY] = connect(cfg.getoption("--device"))
+    return cfg.stash[DEVICE_KEY]
+
+
+class Report:
+    def __init__(self, item):
+        self.item = item
+
+    def note(self, text):
+        self.item.stash.setdefault(NOTES_KEY, []).append(str(text))
+
+    def warn(self, text):
+        self.item.stash.setdefault(WARNINGS_KEY, []).append(str(text))
+
+
+@pytest.fixture
+def report(request):
+    return Report(request.node)
+
+
+DEVICE_KEY = pytest.StashKey[Device]()
+NOTES_KEY = pytest.StashKey[list]()
+WARNINGS_KEY = pytest.StashKey[list]()
+RESULTS_KEY = pytest.StashKey[list]()
+
+
+# -- connecting once, before any test ---------------------------------------------
+
+def pytest_configure(config):
+    config.stash[RESULTS_KEY] = []
+
+
+def connect(target):
+    """One SSH connection to the device, or a plain-words exit when there is none."""
+    if not target:
+        pytest.exit("say which device: make test HOST=root@192.0.2.10", returncode=2)
+    host = testinfra.get_host(f"ssh://{target}", ssh_extra_args=SSH_OPTIONS, controlpersist=300)
+    if host.run("true").rc != 0:
+        pytest.exit(f"cannot log in to {target} over SSH. Is it up, and does this machine hold its key?",
+                    returncode=2)
+    return Device(host)
+
+
+def pytest_sessionstart(session):
+    """Connect before the run when a device is named, so the header can describe it."""
+    cfg = session.config
+    if cfg.getoption("--device") and not cfg.option.collectonly:
+        cfg.stash[DEVICE_KEY] = connect(cfg.getoption("--device"))
+
+
+def pytest_report_header(config):
+    device = config.stash.get(DEVICE_KEY, None)
+    if device is None:
+        return None
+    up = device.uptime_s()
+    return (f"device: {device.hostname} ({config.getoption('--device')}), {device.revision}, "
+            f"kernel {device.kernel}, up {up // 3600} h {up % 3600 // 60} min")
+
+
+# -- turning reports into the results table ---------------------------------------
+
+def _first_line(doc, fallback):
+    return (doc or "").strip().splitlines()[0] if (doc or "").strip() else fallback
+
+
+def _failure_reason(report):
+    crash = getattr(report.longrepr, "reprcrash", None)
+    text = crash.message if crash else str(report.longrepr)
+    for prefix in ("AssertionError: ", "devtest.device.DeviceReadError: ", "Failed: "):
+        text = text.removeprefix(prefix)
+    return text.splitlines()[0] if text else "failed"
+
+
+def _verdict(report, item):
+    """(verdict, detail) of a finished phase, or None for a phase that shows nothing."""
+    if report.when == "call" and report.passed:
+        warnings = item.stash.get(WARNINGS_KEY, [])
+        return ("WARN", "; ".join(warnings)) if warnings else ("PASS", "; ".join(item.stash.get(NOTES_KEY, [])))
+    if report.skipped and report.when in ("setup", "call"):
+        return "SKIP", str(report.longrepr[2]).removeprefix("Skipped: ")
+    if report.failed:
+        return "FAIL", _failure_reason(report)
+    return None
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    verdict = _verdict(report, item)
+    if verdict:
+        item.config.stash[RESULTS_KEY].append((_first_line(item.module.__doc__, item.module.__name__),
+                                               *verdict, _first_line(item.function.__doc__, item.name)))
+    return report
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_terminal_summary(terminalreporter, config):
+    results = config.stash.get(RESULTS_KEY, [])
+    if not results:
+        return
+    tw, suite = terminalreporter, None
+    tw.section("results", sep="=")
+    for name, verdict, detail, title in results:
+        if name != suite:
+            tw.write_line("")
+            tw.write_line(name, bold=True)
+            suite = name
+        tw.write(f"  {verdict:<4}  ", **{COLOURS[verdict]: True, "bold": True})
+        tw.write_line(f"{title:<54} {detail}")
