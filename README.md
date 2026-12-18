@@ -14,7 +14,7 @@ not apply to a device skips itself instead of failing.
 Run it from a machine whose SSH key the device accepts. The first run creates
 a virtualenv in `.venv` with the two packages in `requirements.txt`.
 
-    make test HOST=root@192.0.2.10                  every passive check, about 30 s
+    make test HOST=root@192.0.2.10                  every passive check, about 20 s
     make test HOST=root@192.0.2.10 ONLY=ath11k      only checks matching a name (pytest -k)
     make test HOST=root@192.0.2.10 ACTIVE=1         also the checks that change something briefly
     make crash HOST=root@192.0.2.10                 crash the Wi-Fi firmware, check the recovery

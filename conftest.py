@@ -6,6 +6,9 @@ docstring is the line shown for it. A test explains itself with `report.note(...
 """
 
 import os
+import shutil
+import subprocess
+import tempfile
 
 import pytest
 import testinfra
@@ -72,7 +75,12 @@ def connect(target):
     """One SSH connection to the device, or a plain-words exit when there is none."""
     if not target:
         pytest.exit("say which device: make test HOST=root@192.0.2.10", returncode=2)
-    host = testinfra.get_host(f"ssh://{target}", ssh_extra_args=SSH_OPTIONS, controlpersist=300)
+    # Every command rides one SSH connection: testinfra multiplexes only when
+    # given a ControlPath, and without it each command was a new login (200 ms).
+    control_dir = tempfile.mkdtemp(prefix="devtest-ssh-")
+    host = testinfra.get_host(f"ssh://{target}", ssh_extra_args=SSH_OPTIONS, controlpersist=300,
+                              controlpath=os.path.join(control_dir, "socket"))
+    host.control_dir = control_dir
     try:
         answered = host.run("true").rc == 0
         why = ""
@@ -90,6 +98,16 @@ def pytest_sessionstart(session):
     cfg = session.config
     if cfg.getoption("--device") and not cfg.option.collectonly:
         cfg.stash[DEVICE_KEY] = connect(cfg.getoption("--device"))
+
+
+def pytest_unconfigure(config):
+    """Close the shared SSH connection and remove its socket."""
+    device = config.stash.get(DEVICE_KEY, None)
+    control_dir = getattr(device and device.host, "control_dir", None)
+    if control_dir:
+        subprocess.run(["ssh", "-o", f"ControlPath={control_dir}/socket", "-O", "exit", "devtest"],
+                       capture_output=True, timeout=10)
+        shutil.rmtree(control_dir, ignore_errors=True)
 
 
 def pytest_report_header(config):
