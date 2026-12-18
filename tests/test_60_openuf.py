@@ -32,3 +32,15 @@ def test_unifi_key_sharing(device):
         pytest.skip("rrb-unifi is not installed")
     last = device.sh("/etc/init.d/rrb-unifi check | tail -1")
     assert "OK" in last, last
+
+
+def test_openuf_reports_power_save(device, status, report):
+    """openUF reports each client's power save state to the controller"""
+    stations = [(interface, mac) for interface, mac, state in device.station_power_save()
+                if state in ("0", "1")]
+    if not stations:
+        pytest.skip("no client with a tracked power save state")
+    answers = device.openuf_power_save(stations)
+    unknown = [mac for (interface, mac) in stations if answers.get((interface, mac), "nil") == "nil"]
+    assert not unknown, f"openUF reports nothing for: {', '.join(unknown)}"
+    report.note(f"{len(stations)} clients")

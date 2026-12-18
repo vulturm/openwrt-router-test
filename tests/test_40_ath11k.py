@@ -29,6 +29,17 @@ def test_station_power_save_is_tracked(device, report):
     report.note(f"{len(settings)} radios")
 
 
+def test_every_client_power_save_is_known(device, report):
+    """Every client's power save state is known (awake or dozing)"""
+    stations = device.station_power_save()
+    if not stations:
+        pytest.skip("no client has peer_ps_state")
+    untracked = [mac for _, mac, state in stations if state not in ("0", "1")]
+    assert not untracked, f"not tracked: {', '.join(untracked)}"
+    dozing = sum(1 for _, _, state in stations if state == "1")
+    report.note(f"{dozing} of {len(stations)} dozing")
+
+
 def test_no_station_stopped_acknowledging(device, report):
     """No station stopped acknowledging what the NSS sends"""
     stuck = sorted({line.split("station ")[1].split()[0] for line in device.dmesg(STUCK_STATION)})
