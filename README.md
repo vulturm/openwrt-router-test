@@ -1,4 +1,4 @@
-# devtest
+# openwrt-router-test
 
 Checks an OpenWrt device after a deploy, so a new image or a hotpatch that
 breaks something is caught before the clients notice. It logs in over SSH,
