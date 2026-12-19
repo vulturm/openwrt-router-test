@@ -23,6 +23,12 @@ rejected not-ours 0 key 1 interface 0 action 0 no-mac 0 no-ct 0 firmware 0
 bridged rejected port 0 vlan 0 ct 0 full 4 firmware 0 prio 0
 """
 
+PPE_OFFLOAD = """offloaded                12
+xmit_drop                3
+ul_port                  -1
+hardware_op_failed       1
+"""
+
 NSS_LOG_FIRST = "[12440 lines arrived faster than they could be kept]"
 NSS_LOG_LAST = "[1024] Warn: trap[739]: Calling handler 40096E80."
 
@@ -197,3 +203,9 @@ def test_upload_mbps_reads_the_receivers_sum():
            "[SUM]   0.00-5.03   sec   247 MBytes   412 Mbits/sec                  receiver\n")
     device = Device(FakeHost({"command -v iperf3": "", "iperf3 -c": out}))
     assert device.upload_mbps("192.0.2.1", 5299, 5) == 412.0
+
+
+def test_ppe_offload_counters_are_read_by_name():
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/3a000000.ppe", "offload": PPE_OFFLOAD}))
+    counters = device.ppe_offload_counters()
+    assert counters == {"offloaded": 12, "xmit_drop": 3, "hardware_op_failed": 1}

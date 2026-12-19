@@ -503,6 +503,18 @@ class Device:
                 counters[f"{prefix} {name}"] = int(value)
         return counters
 
+    @cached_property
+    def ppe_debugfs(self):
+        """The PPE driver's debugfs directory, or None."""
+        return self.sh("ls -d /sys/kernel/debug/*.ppe 2>/dev/null | head -1") or None
+
+    def ppe_offload_counters(self):
+        """name -> count from the PPE flow offload's debugfs `offload` file."""
+        if not self.ppe_debugfs or not self.has(f"{self.ppe_debugfs}/offload"):
+            return {}
+        text = self.sh(f"cat {self.ppe_debugfs}/offload")
+        return {name: int(value) for name, value in re.findall(r"^(\w+)\s+(\d+)$", text, re.M)}
+
     def kernel_log_position(self):
         """Lines in the kernel log so far, to tell new lines from old."""
         return self.number("dmesg | wc -l", "the kernel log")

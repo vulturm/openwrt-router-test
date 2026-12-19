@@ -11,6 +11,7 @@ import pytest
 # soc_dp_stats sections whose counts are errors.
 ERROR_SECTIONS = ("RXDMA errors", "REO errors", "HAL REO errors", "TCL Ring Full Failures")
 QUIET_REO = ("Frame OOR", "BAR OOR", "Frame 2k jump", "BAR 2k jump")  # roaming and power save cause a few
+PPE_ERRORS = ("hardware_op_failed", "xmit_drop")  # a flow command that failed or timed out; an offloaded frame dropped
 
 
 def grew(before, after):
@@ -24,6 +25,7 @@ def window(device, settings):
         return {"dp": device.soc_dp_counters(),
                 "nss_log": device.nss_log_position() if device.nss_debugfs else None,
                 "flows": device.nss_flow_counters() if device.nss_debugfs else {},
+                "ppe": device.ppe_offload_counters(),
                 "kernel": device.kernel_log_position()}
     before = read()
     time.sleep(settings["delta_window_s"])
@@ -73,3 +75,17 @@ def test_nss_flows_are_not_refused(window, report):
     refused = {k: v for k, v in grew(before["flows"], after["flows"]).items()
                if k.split()[0] in ("rejected", "bridged") or k.endswith("lost")}
     assert not refused, f"in {seconds} s: " + ", ".join(f"{k} +{v}" for k, v in refused.items())
+
+
+def test_ppe_offload_has_no_new_errors(window, report):
+    """The PPE completes every flow command and drops no offloaded frame"""
+    before, after, seconds = window
+    if not after["ppe"].get("offloaded"):
+        pytest.skip("no flow offloaded to the PPE since boot")
+    grown = grew(before["ppe"], after["ppe"])
+    errors = {k: v for k, v in grown.items() if k in PPE_ERRORS}
+    assert not errors, f"in {seconds} s: " + ", ".join(f"{k} +{v}" for k, v in errors.items())
+    if "table_full" in grown:
+        report.warn(f"flow table full {grown['table_full']} times in {seconds} s")
+    else:
+        report.note(f"none in {seconds} s")
