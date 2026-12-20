@@ -79,6 +79,30 @@ def test_nas_identifiers_are_unique(device, bsses):
     assert not shared, f"shared by {'; '.join(shared)}"
 
 
+NEI_REP_BSSID_INFO_MOBILITY_DOMAIN = 1 << 10
+
+
+def own_bssid_info(device, bss):
+    """The BSSID Information field of a BSS's own neighbor report, or None."""
+    value = json.loads(device.sh(f"ubus call hostapd.{bss} rrm_nr_get_own") or "{}").get("value", [])
+    report_hex = value[2] if len(value) > 2 else ""
+    return int.from_bytes(bytes.fromhex(report_hex[12:20]), "little") if len(report_hex) >= 20 else None
+
+
+def test_own_neighbor_report_offers_fast_transition(device, bsses, report):
+    """An 802.11r BSS reports itself as one of its mobility domain"""
+    # Other APs pass this report on to their clients, which roam with FT only
+    # to an AP whose report has the Mobility Domain bit.
+    ft = [b for b in bsses if is_ft(device.bss_key_mgmt(b))
+          and device.bss_configs.get(b, {}).get("rrm_neighbor_report") == "1"]
+    if not ft:
+        pytest.skip("no 802.11r BSS with neighbor reports on")
+    infos = {b: own_bssid_info(device, b) for b in ft}
+    without = [b for b, info in infos.items() if info is None or not info & NEI_REP_BSSID_INFO_MOBILITY_DOMAIN]
+    assert not without, f"no Mobility Domain bit on {', '.join(without)}"
+    report.note(f"{len(ft)} BSSes")
+
+
 def test_neighbor_reports_are_ready(device, bsses, report):
     """802.11k BSSes have neighbors to report"""
     on = [b for b in bsses if device.bss_configs.get(b, {}).get("rrm_neighbor_report") == "1"]
