@@ -63,4 +63,6 @@ def test_rx_refill_rings(device, report):
     counts = device.rx_refill_empty()
     if counts is None:
         pytest.skip("this build does not count it")
+    radios = device.lines("ls -d /sys/kernel/debug/ieee80211/phy*/ath11k")
+    assert len(counts) == len(radios), f"{len(counts)} counts for {len(radios)} ath11k radios"
     report.note(f"found empty {'/'.join(map(str, counts))} times per radio; a few at boot are normal")
