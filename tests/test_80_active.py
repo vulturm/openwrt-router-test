@@ -4,6 +4,7 @@
 # drops a client, but the uplink may stall for a moment.
 
 import shutil
+import statistics
 import subprocess
 import time
 
@@ -14,6 +15,7 @@ pytestmark = pytest.mark.active
 IPERF_PORT = 5299
 IPERF_SECONDS = 5
 MIN_UPLOAD_KEPT = 0.6     # after the reset, at least this share of the upload before it
+UPLOAD_RUNS = 3           # the mesh uplink varies about 2x between runs: their median
 BLOCK_ACK_TID = 0
 BLOCK_ACK_WINDOW = 256
 
@@ -52,6 +54,12 @@ def upload(device, port):
     return address and device.upload_mbps(address, port, IPERF_SECONDS)
 
 
+def median_upload(device, port):
+    """The median of UPLOAD_RUNS uploads, or None if any could not be measured."""
+    runs = [upload(device, port) for _ in range(UPLOAD_RUNS)]
+    return None if None in runs else statistics.median(runs)
+
+
 def test_uplink_recovers_from_a_block_ack_reset(device, settings, uplink_station, iperf_server, report):
     """The uplink keeps its speed after its block-ack session is torn down and set up again"""
     # The reset a stuck session would need. ath11k sends a delba or an addba
@@ -61,7 +69,7 @@ def test_uplink_recovers_from_a_block_ack_reset(device, settings, uplink_station
     # addba is sent here, and the upload is measured before and after.
     if device.module_param("ath11k", "peer_ps_state") is None:
         pytest.skip("this build's ath11k may hang on an aggr_mode write")
-    before = upload(device, iperf_server)
+    before = median_upload(device, iperf_server)
     kernel_before = device.kernel_log_position()
     try:
         assert device.write(f"{uplink_station}/aggr_mode", 1), "could not switch aggr_mode to manual"
@@ -78,13 +86,14 @@ def test_uplink_recovers_from_a_block_ack_reset(device, settings, uplink_station
     failures = [line for line in device.kernel_log_since(kernel_before)
                 if "failed to send delba" in line or "failed to send addba" in line]
     assert not failures, failures[0][:90]
-    after = upload(device, iperf_server)
+    after = median_upload(device, iperf_server)
     if before is None or after is None:
         report.warn("upload not measured (iperf3 missing here or on the device): only pings checked")
         return
     assert after >= MIN_UPLOAD_KEPT * before, \
         f"upload {after:.0f} Mbit/s after the reset, {before:.0f} before: the block-ack session is not back"
-    report.note(f"upload {before:.0f} -> {after:.0f} Mbit/s, {settings['ping_count']} pings, none lost")
+    report.note(f"median upload {before:.0f} -> {after:.0f} Mbit/s of {UPLOAD_RUNS} runs, "
+                f"{settings['ping_count']} pings, none lost")
 
 
 def test_uplink_carries_a_fair_share_of_its_phy_rate(device, settings, iperf_server, report):
