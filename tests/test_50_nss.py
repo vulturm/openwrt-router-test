@@ -43,12 +43,17 @@ def test_uplink_is_shaped(device, shapers, report):
 
 
 def test_shaped_queues_stay_short(shapers, report):
-    """No shaped queue has held a packet longer than its codel interval"""
+    """No shaped queue holds more than its codel interval of traffic"""
+    # backlog_ms: what a packet queued now waits at the shaper's rate. The
+    # firmware keeps no peak sojourn for fq_codel; its long waits are the
+    # codel drops and ECN marks noted below.
     long = []
     for name, shaper in shapers.items():
+        if "backlog_ms" not in shaper:
+            pytest.skip("this build reports no backlog_ms")
         interval_ms = shaper.get("interval", 100000) // 1000
-        if shaper.get("peak_sojourn_ms", 0) > interval_ms:
-            long.append(f"{name} {shaper['peak_sojourn_ms']} ms")
+        if shaper["backlog_ms"] > interval_ms:
+            long.append(f"{name} {shaper['backlog_ms']} ms queued")
         if shaper.get("deq_pkts", 0) > shaper.get("enq_pkts", 0):
             long.append(f"{name} dequeued more than it queued")
     assert not long, ", ".join(long)
