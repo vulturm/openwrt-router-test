@@ -29,6 +29,17 @@ def test_station_power_save_is_tracked(device, report):
     report.note(f"{len(settings)} radios")
 
 
+def test_airtime_is_shared_on_every_radio(device, report):
+    """Airtime is shared equally among the stations of every radio"""
+    if device.module_param("ath11k", "atf") != "Y":
+        pytest.skip("ath11k runs without atf")
+    settings = device.ath11k_radio_settings("airtime_fairness")
+    assert settings, "atf is set, but the firmware offers no airtime fairness"
+    off = [phy for phy, value in settings.items() if value != "1"]
+    assert not off, f"turned off on {', '.join(off)}"
+    report.note(f"{len(settings)} radios")
+
+
 def test_every_client_power_save_is_known(device, report):
     """Every client's power save state is known (awake or dozing)"""
     stations = device.station_power_save()
