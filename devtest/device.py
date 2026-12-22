@@ -310,6 +310,14 @@ class Device:
         """The station interface carrying the device's uplink, or None."""
         return self.sh("iw dev | awk '/Interface/{i=$2} /type managed/{print i; exit}'") or None
 
+    def reached_over_wifi(self):
+        """True if the default route may leave through the Wi-Fi uplink, on its own or as a port of the bridge."""
+        route = self.sh("ip -4 route show default | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p' | head -1")
+        if not self.uplink or not route:
+            return False
+        ports = self.sh(f"ls /sys/class/net/{route}/brif 2>/dev/null").split()
+        return any(name.split(".")[0] == self.uplink for name in [route, *ports])
+
     def uplink_link(self):
         """{'connected': bool, 'signal': dBm or None, 'bitrate': Mbit/s or None}."""
         text = self.sh(f"iw dev {self.uplink} link")
@@ -531,6 +539,11 @@ class Device:
 
     def kernel_log_since(self, position):
         return self.lines(f"dmesg | tail -n +{int(position) + 1}")
+
+    def kernel_log_after(self, uptime_s):
+        """Kernel log lines logged at or after an uptime; unlike a line count, right when old lines were dropped."""
+        stamped = ((re.match(r"(?:<\d+>)?\[\s*(\d+)\.\d+\]", line), line) for line in self.lines("dmesg"))
+        return [line for stamp, line in stamped if stamp and int(stamp.group(1)) >= uptime_s]
 
     def rx_refill_empty(self):
         """Per radio, how often an RX refill ring was found empty, or None if not counted."""

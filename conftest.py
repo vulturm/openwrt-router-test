@@ -13,7 +13,7 @@ import tempfile
 import pytest
 import testinfra
 
-from devtest import config
+from devtest import config, guard
 from devtest.device import Device
 
 SSH_OPTIONS = "-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
@@ -41,6 +41,26 @@ def device(request):
     if DEVICE_KEY not in cfg.stash:
         cfg.stash[DEVICE_KEY] = connect(cfg.getoption("--device"))
     return cfg.stash[DEVICE_KEY]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def guarded(request):
+    """Keep a guard on the device while a module runs that can cut it off."""
+    marks = {mark.name for mark in request.node.iter_markers()}
+    crashes = marks & {"crash"}
+    if not crashes and "active" not in marks:
+        yield
+        return
+    device, settings = request.getfixturevalue("device"), request.getfixturevalue("settings")
+    if not crashes and not device.reached_over_wifi():
+        yield
+        return
+    boot_before = device.boot_id()
+    guard.start(device, settings["gateway"] or device.default_gateway(), "the active checks")
+    yield
+    why = guard.stop(device, boot_before)
+    if why and not crashes:  # a crash test has said so itself
+        pytest.fail(why)
 
 
 class Report:

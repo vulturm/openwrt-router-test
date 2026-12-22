@@ -224,3 +224,9 @@ def test_nss_buffer_pool_is_read_from_the_kernel_log():
     assert device.nss_buffer_ceiling() == 18432
     assert device.nss_rx_ring_entries() == {0: 4096, 1: 4096}
     assert Device(FakeHost({})).nss_buffer_ceiling() is None
+
+
+def test_kernel_log_after_an_uptime():
+    device = Device(FakeHost({"dmesg": NSS_KERNEL_LOG}))
+    assert len(device.kernel_log_after(22)) == 3
+    assert len(device.kernel_log_after(23)) == 1

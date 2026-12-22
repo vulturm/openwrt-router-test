@@ -1,0 +1,92 @@
+"""Runs a script on the device that takes the device's own network down, and waits for its result.
+
+The script runs detached, because the SSH session drops with the uplink. The
+guard (devtest/guard.py) reboots the device when its network stays away.
+"""
+
+import time
+
+import pytest
+
+from devtest import guard
+
+# More than 3 NSS errors in 10 minutes leave the NSS firmware halted, so crash
+# tests keep this far apart; any crash tool can share /tmp/last-crash-test.
+PAUSE_S = 630
+LAST_CRASH = "/tmp/last-crash-test"
+MAX_SILENCE_S = 900
+
+# For the scripts: `mark_crash STEP` right before a crash, then `wait_network`,
+# which sets $back, the seconds from the crash to the first of 20 pings in a row.
+FUNCTIONS = r"""
+seconds() {
+    cut -d. -f1 /proc/uptime
+}
+
+mark_crash() {
+    echo "$1" > "$STEP"
+    seconds > /tmp/last-crash-test
+    start=$(seconds)
+}
+
+wait_network() {
+    answered=0
+    while [ $answered -lt 20 ]; do
+        if ping -c1 -W1 "$GATEWAY" >/dev/null 2>&1; then
+            if [ $answered = 0 ]; then
+                back=$(( $(seconds) - start ))
+            fi
+            answered=$((answered + 1))
+        else
+            answered=0
+        fi
+        sleep 1
+    done
+}
+"""
+
+
+def wait_since_last_crash(device):
+    """Skip when the last crash test is too recent for another."""
+    since = device.uptime_s() - int(device.sh(f"cat {LAST_CRASH} 2>/dev/null") or -PAUSE_S)
+    if since < PAUSE_S:
+        pytest.skip(f"the last crash test was {since} s ago; wait {PAUSE_S - since} s more")
+
+
+def run_detached(device, name, gateway, script):
+    """Run `script` on the device and return what it left in $RESULT."""
+    path = f"/tmp/devtest-{name}"
+    head = f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\n"
+    copied = device.ok(f"rm -f {path}.result {path}.result.part; "
+                       f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}{script}\nEND\nsh -n {path}.sh")
+    assert copied, "could not copy the script to the device"
+    boot_before = device.boot_id()
+    assert device.ok(f"setsid sh {path}.sh >/dev/null 2>&1 </dev/null &"), "could not start the script on the device"
+    return wait_result(device, name, boot_before)
+
+
+def wait_result(device, name, boot_before):
+    """What the script left in $RESULT; fails when the device rebooted instead, with the reason it saved."""
+    result = f"/tmp/devtest-{name}.result"
+    deadline = time.monotonic() + MAX_SILENCE_S
+    while time.monotonic() < deadline:
+        try:
+            if device.ok(f"test -s {result}"):
+                return device.sh(f"cat {result}")
+            why = guard.reboot_reason(device, boot_before)
+            if why:
+                pytest.fail(why)
+        except RuntimeError:
+            pass  # testinfra raises when SSH cannot connect: the network is still down
+        time.sleep(4)
+    pytest.fail(f"no result after {MAX_SILENCE_S // 60} minutes")
+
+
+def parse_steps(text):
+    """{'fault-1': {'back': 12, ...}} from lines of `step name=value ...`; a value that was not read is left out."""
+    steps = {}
+    for line in text.splitlines():
+        step, *fields = line.split()
+        pairs = (field.partition("=") for field in fields)
+        steps[step] = {name: int(value) for name, _, value in pairs if value.isdigit()}
+    return steps

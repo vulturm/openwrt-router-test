@@ -35,9 +35,23 @@ the device could not be reached, so a deploy script can stop on it.
   without a lost ping. No client is dropped, but the uplink may stall briefly.
 - **Disruptive** (`make crash`, `make soak`): `crash` makes the Wi-Fi firmware
   assert, so every client drops for about 20 s; the
-  device runs it on its own and reboots itself if its network does not come
-  back in 5 minutes. Crash tests keep 10.5 minutes apart, as the NSS firmware
+  device runs it on its own. Crash tests keep 10.5 minutes apart, as the NSS firmware
   stays halted after more than 3 errors in 10 minutes.
+
+## The guard
+
+A device whose only way out is its own Wi-Fi uplink is cut off when a check
+breaks that uplink. So a small script runs on the device beside every crash
+test, and beside the active checks when the default route leaves through the
+Wi-Fi uplink. If the gateway has not answered for 5 minutes, it saves the
+kernel and system logs in `/root/devtest-failed.log` and reboots the device,
+through `sysrq` if a normal reboot hangs. The run then reports which step the
+network did not survive.
+
+The guard stops with the checks, or by itself after 30 minutes if the machine
+running them went away, and removes its files from `/tmp`; only the log of a
+failure stays, until the next run. If it cannot start, nothing that needs it runs. It does
+not help when the kernel itself hangs: keep a hand near the power plug.
 
 ## Compared with the previous image
 
@@ -81,6 +95,8 @@ device's default route unless `gateway` is set.
 |---|---|
 | `tests/test_NN_<suite>.py` | the checks, one file per suite; the module docstring is the suite's title |
 | `devtest/device.py` | `Device`: every question asked of the device, in one place |
+| `devtest/recovery.py` | runs a crash on the device, detached, and waits for its result |
+| `devtest/guard.py` | the script on the device that reboots it when its network stays away |
 | `devtest/config.py` | loads `devtest.toml` and the environment overrides |
 | `conftest.py` | pytest wiring: the SSH connection, the fixtures, the results table |
 | `selftests/` | unit tests of the harness's own logic |
