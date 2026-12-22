@@ -13,6 +13,7 @@ uplink_rate_tolerance = 0.3        # vs the previous image: a rate this much low
 uplink_retry_tolerance_pct = 10    # vs the previous image: this many more points of retries warns
 delta_window_s = 15
 min_uplink_share = 0.3           # make test ACTIVE=1: upload below this share of the uplink's PHY rate fails               # error counters are read twice, this far apart
+min_nss_buffer_reserve = 10240   # NSS buffers left for connections once the receive rings are full
 
 # make soak: how often to sample, and how much memory may go per hour.
 soak_every_s = 60

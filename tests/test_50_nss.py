@@ -82,3 +82,24 @@ def test_nss_takes_every_multicast_join(device, report):
     refused = {reason: n for reason, n in device.nss_multicast_refusals().items() if n}
     if refused:
         report.warn("refused: " + ", ".join(f"{r} {n}" for r, n in refused.items()))
+
+
+def test_buffer_pool_covers_the_receive_rings(device, settings, report):
+    """The NSS buffer pool holds the receive rings and a reserve for connections"""
+    ceiling, rings = device.nss_buffer_ceiling(), device.nss_rx_ring_entries()
+    if ceiling is None or not rings:
+        pytest.skip("the kernel log does not name the buffer pool and the receive rings")
+    reserve = ceiling - sum(rings.values())
+    assert reserve >= settings["min_nss_buffer_reserve"], \
+        f"{ceiling} buffers, {sum(rings.values())} of them in the receive rings: {reserve} left for connections"
+    report.note(f"{ceiling} buffers, {reserve} beyond the receive rings")
+
+
+def test_no_connection_lacked_a_buffer(device, report):
+    """No connection was refused for want of a buffer since boot"""
+    if not device.module_loaded("nss_wifi_drv"):
+        pytest.skip("nss-wifi-drv is not loaded")
+    # NSS_IPV4_CR_BUFFER_ALLOC_FAIL_ERROR. The kernel limits how often it logs one.
+    refused = device.dmesg("rule refused: error 4 ")
+    if refused:
+        report.warn(f"at least {len(refused)} refused with error 4")

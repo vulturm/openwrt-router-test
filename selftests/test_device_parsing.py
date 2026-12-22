@@ -209,3 +209,18 @@ def test_ppe_offload_counters_are_read_by_name():
     device = Device(FakeHost({"ls -d": "/sys/kernel/debug/3a000000.ppe", "offload": PPE_OFFLOAD}))
     counters = device.ppe_offload_counters()
     assert counters == {"offloaded": 12, "xmit_drop": 3, "hardware_op_failed": 1}
+
+
+NSS_KERNEL_LOG = """[   17.8] nss-wifi-drv: radio 0 rxdma id 128 base 0x47b30000 x4096 hw 0xc000000/0xc000000 swdesc 12288
+[   17.9] nss-wifi-drv: radio 1 rxdma id 143 base 0x48bb0000 x4096 hw 0xc000000/0xc000000 swdesc 12288
+[   22.0] nss-wifi-drv 39000000.nss: wifili: radio 0 rxdma id 128 base 0x47b30000 x4096 hw 0xc000000/0xc000000 swdesc 12288
+[   22.1] nss-wifi-drv 39000000.nss: payload pool set to 16384: 0
+[  682.3] nss-wifi-drv 39000000.nss: payload pool set to 18432: 0
+"""
+
+
+def test_nss_buffer_pool_is_read_from_the_kernel_log():
+    device = Device(FakeHost({"dmesg": NSS_KERNEL_LOG}))
+    assert device.nss_buffer_ceiling() == 18432
+    assert device.nss_rx_ring_entries() == {0: 4096, 1: 4096}
+    assert Device(FakeHost({})).nss_buffer_ceiling() is None

@@ -503,6 +503,16 @@ class Device:
                 counters[f"{prefix} {name}"] = int(value)
         return counters
 
+    def nss_buffer_ceiling(self):
+        """The most buffers the host lends the NSS firmware, or None where the log no longer says."""
+        said = re.findall(r"payload pool set to (\d+):", self.sh("dmesg | grep 'payload pool set to'"))
+        return int(said[-1]) if said else None
+
+    def nss_rx_ring_entries(self):
+        """radio -> entries of its receive ring, as the NSS driver logged them; each entry holds a buffer."""
+        rows = re.findall(r"radio (\d+) rxdma id \d+ base \S+ x(\d+)", self.sh("dmesg | grep 'rxdma id'"))
+        return {int(radio): int(entries) for radio, entries in rows}
+
     @cached_property
     def ppe_debugfs(self):
         """The PPE driver's debugfs directory, or None."""
