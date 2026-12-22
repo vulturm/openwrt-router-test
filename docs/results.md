@@ -1,0 +1,32 @@
+# Reading the results
+
+| Verdict | Meaning |
+|---|---|
+| PASS | as expected; the text beside it is what was measured |
+| FAIL | broken; the text says what was found instead |
+| WARN | passed, but worth a look (a firmware crash after `make crash` is fine) |
+| SKIP | does not apply to this router or image; the text says why |
+
+`make` exits with 0 when nothing failed. Any other status means a check failed
+or the router could not be reached, so a deploy script can stop on it.
+
+Error counters are read twice, 15 seconds apart. Every boot leaves a few errors
+behind, so only one that is still happening fails.
+
+## Changing the limits
+
+The limits are in `devtest.toml`, each with a comment. To change one:
+
+- for your network: put it in `devtest.local.toml` beside it (git ignores that file)
+- for one run: set `DEVTEST_<NAME>`, such as `DEVTEST_MIN_FREE_MB=40`
+
+The gateway to ping is the router's default route unless you set `gateway`.
+
+## Comparing with the previous image
+
+Each run is saved in `results/<router>/history.jsonl`. The last suite compares
+this image with the last other image measured at a similar uptime, because
+memory use settles over hours. So test the old image before you flash, and the
+new one at the same uptime.
+
+The uplink's speed is compared only when its signal is about the same.

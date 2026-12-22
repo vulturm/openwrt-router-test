@@ -1,0 +1,36 @@
+# Crash tests and the guard
+
+| | `make crash` | `make nss-crash` |
+|---|---|---|
+| What it breaks | the Wi-Fi firmware, once | the NSS firmware twice, then stops and starts it |
+| Clients drop | once, ~20 s | three times |
+| Needs | ath11k debugfs | an NSS driver with a `fault` file in debugfs |
+
+After each step the network must come back, with the same access points and TX
+power, and nothing bad in the kernel log. `nss-crash` also checks that the
+buffer pool is the same as before and that no kernel memory was lost.
+
+Two crash tests must be 10.5 minutes apart: after more than 3 errors in 10
+minutes the NSS firmware stays off until a reboot. A run that comes too early
+skips itself and says how long to wait.
+
+## The guard
+
+A router whose only way out is its own Wi-Fi is cut off when a test breaks that
+link. So a small script runs on it during:
+
+- every crash test
+- the active checks, when the default route goes through the Wi-Fi uplink
+
+If the gateway has not answered for 5 minutes, the guard saves the logs and
+reboots the router, by force if a normal reboot hangs. The table then says what
+the network did not survive:
+
+    FAIL  The network comes back after ...   the network did not come back after NSS fault 1; see /root/devtest-failed.log
+
+The guard removes itself when the tests end, or after 30 minutes if the machine
+running them went away. The log stays in `/root/devtest-failed.log` until the
+next guarded run.
+
+If the guard cannot start, the tests that need it do not run. It cannot help a
+kernel that has stopped: keep a hand near the power plug.
