@@ -13,7 +13,7 @@ import tempfile
 import pytest
 import testinfra
 
-from devtest import config, guard
+from devtest import config, guard, load
 from devtest.device import Device
 
 SSH_OPTIONS = "-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
@@ -47,7 +47,7 @@ def device(request):
 def guarded(request):
     """Keep a guard on the device while a module runs that can cut it off."""
     marks = {mark.name for mark in request.node.iter_markers()}
-    crashes = marks & {"crash"}
+    crashes = marks & {"crash", "nss_crash"}
     if not crashes and "active" not in marks:
         yield
         return
@@ -61,6 +61,30 @@ def guarded(request):
     why = guard.stop(device, boot_before)
     if why and not crashes:  # a crash test has said so itself
         pytest.fail(why)
+
+
+@pytest.fixture(scope="session")
+def client_load(device, settings):
+    """Runs the load from the Wi-Fi client; returns how many connections the NSS was offered and refused meanwhile."""
+    client = settings["load_client"]
+    if not client:
+        pytest.skip("no client to load from (CLIENT=)")
+    if not device.nss_debugfs or not device.has(f"{device.nss_debugfs}/flows"):
+        pytest.skip("no NSS flow table")
+
+    def refused():
+        return sum(n for name, n in device.nss_flow_counters().items() if name.endswith(" firmware"))
+
+    def run():
+        pushed_before, refused_before = device.nss_connections_pushed(), refused()
+        try:
+            uploads, succeeded = load.upload_from(client, settings["load_url"], settings["load_seconds"])
+        except load.LoadError as error:
+            pytest.skip(str(error))
+        return {"uploads": uploads, "succeeded": succeeded,
+                "accelerated": device.nss_connections_pushed() - pushed_before,
+                "refused": refused() - refused_before}
+    return run
 
 
 class Report:

@@ -511,6 +511,11 @@ class Device:
                 counters[f"{prefix} {name}"] = int(value)
         return counters
 
+    def nss_connections_pushed(self):
+        """How many connections the host has offered the NSS firmware since boot."""
+        text = self.sh(f"grep -oE '^(bound|bridged on) .*pushed [0-9]+' {self.nss_debugfs}/flows")
+        return sum(int(n) for n in re.findall(r"pushed (\d+)", text))
+
     def nss_buffer_ceiling(self):
         """The most buffers the host lends the NSS firmware, or None where the log no longer says."""
         said = re.findall(r"payload pool set to (\d+):", self.sh("dmesg | grep 'payload pool set to'"))

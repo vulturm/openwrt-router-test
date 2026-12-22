@@ -18,6 +18,7 @@ a virtualenv in `.venv` with the two packages in `requirements.txt`.
     make test HOST=root@192.0.2.10 ONLY=ath11k      only checks matching a name (pytest -k)
     make test HOST=root@192.0.2.10 ACTIVE=1         also the checks that change something briefly
     make crash HOST=root@192.0.2.10                 crash the Wi-Fi firmware, check the recovery
+    make nss-crash HOST=root@192.0.2.10             fault and restart the NSS firmware, check the recovery
     make soak HOST=root@192.0.2.10 MINUTES=60       watch available memory for a leak
     make list                                         every check, without running any
     make selftest                                     the harness's own tests, no device
@@ -33,10 +34,14 @@ the device could not be reached, so a deploy script can stop on it.
 - **Active** (`ACTIVE=1`): changes something and puts it back, e.g. tears down
   the uplink's block-ack session and checks the firmware sets up a new one
   without a lost ping. No client is dropped, but the uplink may stall briefly.
-- **Disruptive** (`make crash`, `make soak`): `crash` makes the Wi-Fi firmware
+  With `CLIENT=`, it also loads the NSS from a Wi-Fi client (see below).
+- **Disruptive** (`make crash`, `make nss-crash`, `make soak`): `crash` makes the Wi-Fi firmware
   assert, so every client drops for about 20 s; the
   device runs it on its own. Crash tests keep 10.5 minutes apart, as the NSS firmware
-  stays halted after more than 3 errors in 10 minutes.
+  stays halted after more than 3 errors in 10 minutes. `nss-crash` faults the NSS
+  firmware twice, then stops and starts it. After each step the network must be back, the buffer pool must have the
+  same ceiling and its buffers, and kernel memory must not have grown. It needs
+  an NSS driver with a `fault` file in debugfs.
 
 ## The guard
 
@@ -52,6 +57,20 @@ The guard stops with the checks, or by itself after 30 minutes if the machine
 running them went away, and removes its files from `/tmp`; only the log of a
 failure stays, until the next run. If it cannot start, nothing that needs it runs. It does
 not help when the kernel itself hangs: keep a hand near the power plug.
+
+## Loading the NSS from a client
+
+The NSS firmware takes one buffer per accelerated connection, so a pool that is
+too small shows only while a client opens many of them. Name one with `CLIENT=`,
+an SSH destination this machine can log in to without a password:
+
+    make test HOST=root@192.0.2.10 ACTIVE=1 CLIENT=phone
+    make nss-crash HOST=root@192.0.2.10 CLIENT=phone
+
+It must be on the device's own Wi-Fi and have `curl` (a phone with Termux will
+do). For `load_seconds` it runs 24 uploads at a time to `load_url`, a public
+speed test unless you set your own: about 1200 uploads of 3 MB a minute on a
+fast link, so not over a metered one. Without `CLIENT=` these checks are skipped.
 
 ## Compared with the previous image
 
@@ -97,6 +116,7 @@ device's default route unless `gateway` is set.
 | `devtest/device.py` | `Device`: every question asked of the device, in one place |
 | `devtest/recovery.py` | runs a crash on the device, detached, and waits for its result |
 | `devtest/guard.py` | the script on the device that reboots it when its network stays away |
+| `devtest/load.py` | the uploads from a Wi-Fi client |
 | `devtest/config.py` | loads `devtest.toml` and the environment overrides |
 | `conftest.py` | pytest wiring: the SSH connection, the fixtures, the results table |
 | `selftests/` | unit tests of the harness's own logic |

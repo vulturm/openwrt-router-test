@@ -15,6 +15,12 @@ delta_window_s = 15
 min_uplink_share = 0.3           # make test ACTIVE=1: upload below this share of the uplink's PHY rate fails               # error counters are read twice, this far apart
 min_nss_buffer_reserve = 10240   # NSS buffers left for connections once the receive rings are full
 
+# The load from a Wi-Fi client (make test ACTIVE=1 CLIENT=..., make nss-crash CLIENT=...).
+load_client = ""                  # an SSH destination on this device's Wi-Fi, with curl; empty = no load
+load_url = "https://speed.cloudflare.com/__up"   # takes the uploads
+load_seconds = 60
+load_min_connections = 300        # fewer than this reaching the NSS says nothing
+
 # make soak: how often to sample, and how much memory may go per hour.
 soak_every_s = 60
 soak_max_loss_mb_per_hour = 8

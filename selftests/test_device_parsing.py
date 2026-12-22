@@ -230,3 +230,9 @@ def test_kernel_log_after_an_uptime():
     device = Device(FakeHost({"dmesg": NSS_KERNEL_LOG}))
     assert len(device.kernel_log_after(22)) == 3
     assert len(device.kernel_log_after(23)) == 1
+
+
+def test_nss_connections_pushed_adds_routed_and_bridged():
+    flows = "bound 0 pushed 7\nbridged on 1 pushed 3565\n"
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "flows": flows}))
+    assert device.nss_connections_pushed() == 3572
