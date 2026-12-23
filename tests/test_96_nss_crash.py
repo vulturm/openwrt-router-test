@@ -1,7 +1,7 @@
 """NSS crash recovery"""
 
-# Run with `make nss-crash`. Two NSS firmware faults in a row, then a stop and
-# a start: each takes every radio down with it. The device runs it on its own,
+# Run with `make nss-crash`. Two NSS firmware faults in a row, the second
+# during a scan, then a stop and a start: each takes every radio down with it. The device runs it on its own,
 # and the guard reboots it if the network stays away.
 
 import pytest
@@ -23,12 +23,15 @@ measure() {
     ceiling=$(dmesg | sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
-    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad" >> "$RESULT.part"
+    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad scans=$scanning" >> "$RESULT.part"
 }
 
 measure before
 for n in 1 2; do
     mark_crash "NSS fault $n"
+    if [ $n = 2 ]; then
+        start_scans
+    fi
     echo 1 > "$NSS/fault"
     sleep 5
     wait_network
@@ -70,9 +73,11 @@ def test_network_comes_back_after_each_step(nss_crash, settings, report):
     report.note(f"back after {', '.join(map(str, back))} s")
 
 
-def test_the_nss_really_stopped(nss_crash):
-    """The NSS did restart each time (the test itself worked)"""
+def test_the_nss_really_stopped(nss_crash, report):
+    """The NSS did restart each time, once during a scan (the test itself worked)"""
     _, steps = nss_crash
+    if not steps["fault-2"].get("scans"):
+        report.warn("no radio was scanning at the second fault")
     assert steps["stopped"]["running"] == 0, "the NSS was still running after it was stopped"
     assert all(steps[name]["running"] == 1 for name in RUNNING_AGAIN), "the NSS was not running after a step"
     boots = [steps[name].get("booted", 0) for name in ("before", *RUNNING_AGAIN)]

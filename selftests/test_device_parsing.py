@@ -232,6 +232,17 @@ def test_kernel_log_after_an_uptime():
     assert len(device.kernel_log_after(23)) == 1
 
 
+def test_firmware_crashes_on_a_soc_and_on_pci():
+    log = """[  208.869549] ath11k c000000.wifi: simulating firmware assert crash
+[  209.168747] remoteproc remoteproc0: crash detected in q6wcss: type fatal error
+[  209.168755] remoteproc remoteproc0: handling crash #1 in q6wcss
+[  300.000001] ath11k_pci 0000:01:00.0: firmware crashed: MHI_CB_EE_RDDM
+"""
+    device = Device(FakeHost({"dmesg": log}))
+    assert len(device.firmware_crashes()) == 2
+    assert len(device.firmware_crashes(250)) == 1
+
+
 def test_nss_connections_pushed_adds_routed_and_bridged():
     flows = "bound 0 pushed 7\nbridged on 1 pushed 3565\n"
     device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "flows": flows}))

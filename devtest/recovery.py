@@ -60,7 +60,33 @@ wait_network() {
         sleep 1
     done
 }
+
+# Scan every channel on $SCAN_ON. That takes over a second, so the scans still run when this returns;
+# $scanning is how many do, 0 if every radio refused.
+start_scans() {
+    pids=
+    for bss in $SCAN_ON; do
+        iw dev "$bss" scan ap-force >/dev/null 2>&1 &
+        pids="$pids $!"
+    done
+    sleep 1
+    scanning=0
+    for pid in $pids; do
+        if kill -0 "$pid" 2>/dev/null; then
+            scanning=$((scanning + 1))
+        fi
+    done
+}
 """
+
+
+def scan_interfaces(bsses, uplink):
+    """One BSS of every radio that does not carry the uplink."""
+    first = {}
+    for bss in sorted(bsses):
+        first.setdefault(bss.partition("-")[0], bss)
+    first.pop((uplink or "").partition("-")[0], None)
+    return list(first.values())
 
 
 def wait_since_last_crash(device):
@@ -74,7 +100,8 @@ def run_detached(device, name, gateway, script):
     """Run `script` on the device and return what it left in $RESULT."""
     path = f"/tmp/devtest-{name}"
     head = (f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\n"
-            f"GUARD={guard.PID}\nGIVE_UP_S={GIVE_UP_S}\n")
+            f"GUARD={guard.PID}\nGIVE_UP_S={GIVE_UP_S}\n"
+            f"SCAN_ON='{' '.join(scan_interfaces(device.bsses(), device.uplink))}'\n")
     copied = device.ok(f"rm -f {path}.result {path}.result.part; "
                        f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}{script}\nEND\nsh -n {path}.sh")
     assert copied, "could not copy the script to the device"

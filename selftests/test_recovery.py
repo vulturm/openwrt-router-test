@@ -28,6 +28,17 @@ def test_a_crash_script_ends_once_the_guard_is_gone(tmp_path):
     assert run_functions(tmp_path, "mark_crash one; echo crashed", "123") == "crashed\n"
 
 
+def test_scans_leave_the_uplink_radio_alone():
+    assert recovery.scan_interfaces(["phy1-ap1", "phy0-ap0", "phy1-ap0", "phy2-ap0"], "phy2-sta0") == ["phy0-ap0", "phy1-ap0"]
+    assert recovery.scan_interfaces(["phy0-ap0"], None) == ["phy0-ap0"]
+
+
+def test_only_a_running_scan_counts(tmp_path):
+    iw = 'iw() { case "$2" in phy0-ap0) sleep 3;; *) return 1;; esac; }'
+    body = f"{iw}\nSCAN_ON='phy0-ap0 phy1-ap0'\nstart_scans\necho $scanning"
+    assert run_functions(tmp_path, body, "123") == "1\n"
+
+
 def test_waiting_for_the_network_has_an_end(tmp_path):
     assert run_functions(tmp_path, "mark_crash one; wait_network; echo back=$back", "123") == "back=0\n"
 

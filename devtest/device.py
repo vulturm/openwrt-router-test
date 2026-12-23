@@ -9,6 +9,8 @@ import re
 from functools import cached_property
 
 OPENUF_DIR = "/usr/lib/openuf"
+# ath11k names the crash only on PCI; on a SoC the remoteproc driver does
+FIRMWARE_CRASH = "firmware crashed: |crash detected in q6wcss"
 MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 
 
@@ -217,6 +219,13 @@ class Device:
             elif mac and ":" in line:
                 clients[mac].add(line.split(":", 1)[0].strip())
         return clients
+
+    def client_connected_s(self, mac):
+        """Seconds since the client `mac` associated with an access point of this device, or None."""
+        text = self.sh("for i in $(iw dev | awk '/Interface/{print $2}'); do"
+                       f" [ $i = '{self.uplink}' ] || iw dev $i station get {mac} 2>/dev/null; done")
+        times = re.findall(r"connected time:\s*(\d+)", text)
+        return max(map(int, times)) if times else None
 
     def regulatory_country(self):
         """The global regulatory country iw reports, e.g. "DE", or "00" for world."""
@@ -427,8 +436,9 @@ class Device:
         return self.ok(f"timeout {int(timeout_s)} sh -c 'echo {value} > {path}'")
 
     def tx_powers(self):
-        """interface -> configured TX power in dBm, for every Wi-Fi interface."""
-        rows = self.lines("iw dev | awk '/Interface/{i=$2} /txpower/{print i, $2}'")
+        """interface -> configured TX power in dBm, for every Wi-Fi interface but the AP/VLAN ones,
+        which send with the power of their access point and report one only at times."""
+        rows = self.lines("iw dev | awk '/Interface/{i=$2} /type AP\\/VLAN/{i=\"\"} /txpower/ && i {print i, $2}'")
         return dict(row.split() for row in rows)
 
     def boot_id(self):
@@ -598,6 +608,10 @@ class Device:
         """Kernel log lines logged at or after an uptime; unlike a line count, right when old lines were dropped."""
         stamped = ((re.match(r"(?:<\d+>)?\[\s*(\d+)\.\d+\]", line), line) for line in self.lines("dmesg"))
         return [line for stamp, line in stamped if stamp and int(stamp.group(1)) >= uptime_s]
+
+    def firmware_crashes(self, since_uptime_s=0):
+        """Kernel log lines that report a Wi-Fi firmware crash."""
+        return [line for line in self.kernel_log_after(since_uptime_s) if re.search(FIRMWARE_CRASH, line)]
 
     def rx_refill_empty(self):
         """Per radio, how often an RX refill ring was found empty, or None if not counted."""
