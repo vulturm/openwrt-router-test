@@ -20,13 +20,14 @@ SCRIPT = r"""
 # Read at every step: the radios log so much in a restart that the first one is gone from dmesg by the end.
 measure() {
     booted=$(dmesg | sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' | tail -1)
-    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted|pagealloc:')
+    bad=$(since_start 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted|pagealloc:')
     ceiling=$(dmesg | sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
     echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad at=$(seconds) scans=$scanning" >> "$RESULT.part"
 }
 
+start=0
 measure before
 for n in 1 2; do
     mark_crash "NSS fault $n"
@@ -56,16 +57,17 @@ mark_crash "the NSS firmware was not found after a fault"
 printf missing > "$NAME"
 echo 1 > "$NSS/fault"
 sleep "$MISSING"
-fatal=$(dmesg | grep -cE "$FATAL")
+fatal=$(since_start "$FATAL")
 measure missing
 echo "fatal seen=$fatal" >> "$RESULT.part"
 printf '%s' "$firmware" > "$NAME"
+start=$(seconds)
 echo 1 > "$NSS/boot"
 sleep 5
 wait_network
 sleep $SETTLE
 measure found "$back"
-echo "fatal-after seen=$(dmesg | grep -cE "$FATAL")" >> "$RESULT.part"
+echo "fatal-after seen=$(since_start "$FATAL")" >> "$RESULT.part"
 mv "$RESULT.part" "$RESULT"
 """
 FATAL = "Oops|BUG:|Unable to handle|blocked for more than|pagealloc:"
@@ -154,7 +156,7 @@ def test_every_bss_and_tx_power_is_back(device, nss_crash):
 def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash):
     """The recovery left no oops, warning or halted NSS firmware"""
     before, steps = nss_crash
-    seen = {name: steps[name]["bad"] for name in RUNNING_AGAIN if steps[name]["bad"] > steps["before"]["bad"]}
+    seen = {name: steps[name]["bad"] for name in RUNNING_AGAIN if steps[name]["bad"]}
     assert not seen, f"in the kernel log after {', '.join(seen)}"
     words = ("Oops", "BUG:", "Unable to handle", "cut here", "WARNING:", "leaving it halted", "pagealloc:")
     later = set(device.kernel_log_after(steps["restarted"]["at"]))
@@ -169,7 +171,7 @@ def test_a_missing_firmware_is_survived(nss_crash, settings, report):
     fatal = max(steps["fatal"]["seen"], steps["fatal-after"]["seen"])
     assert not fatal, f"{fatal} oopses or hung tasks in the kernel log"
     assert steps["found"]["running"] == 1, "the NSS did not start once its firmware was back"
-    back = steps["found"]["back"] - MISSING_S
+    back = steps["found"]["back"]
     assert back <= settings["max_crash_recovery_s"], f"back {back} s after the firmware was"
     grown = (steps["found"]["slab"] - steps["restarted"]["slab"]) // 1024
     assert grown <= settings["max_slab_growth_mb"], f"unreclaimable slab grew by {grown} MB"

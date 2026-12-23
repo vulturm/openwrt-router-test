@@ -61,6 +61,11 @@ wait_network() {
     done
 }
 
+# How many kernel log lines since $start match.
+since_start() {
+    dmesg | grep -E "$1" | sed -n 's/^\[ *\([0-9]*\)\..*/\1/p' | awk -v start="$start" '$1 >= start' | wc -l
+}
+
 # Scan every channel on $SCAN_ON. That takes over a second, so the scans still run when this returns;
 # $scanning is how many do, 0 if every radio refused.
 start_scans() {

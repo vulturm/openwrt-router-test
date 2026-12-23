@@ -19,15 +19,10 @@ SETTLE_S = 15
 RESTART_MS = 400
 
 SCRIPT = f"SETTLE={SETTLE_S}\nRESTART_MS={RESTART_MS}\nFIRMWARE_CRASH='{FIRMWARE_CRASH}'" + r"""
-# How many kernel log lines since $start match.
-since_start() {
-    dmesg | grep -E "$1" | sed -n 's/^\[ *\([0-9]*\)\..*/\1/p' | awk -v start="$start" '$1 >= start' | wc -l
-}
-
 # Read after each crash: the radios log so much in a restart that the first one can be gone from dmesg by the end.
 measure() {
     crashes=$(since_start "$FIRMWARE_CRASH")
-    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|leaving it halted|failed to give vdev|pagealloc:')
+    bad=$(since_start 'Oops|BUG:|Unable to handle|leaving it halted|failed to give vdev|pagealloc:')
     echo "$1 back=$2 started=$start crashes=$crashes bad=$bad scans=$scanning" >> "$RESULT.part"
 }
 
@@ -120,5 +115,5 @@ def test_tx_power_is_unchanged(device, crash):
 def test_no_kernel_oops_in_the_recovery(crash):
     """The recovery left no oops, BUG, halted NSS firmware or interface the NSS firmware did not take"""
     _, steps = crash
-    seen = [name for name in CRASHES if steps[name]["bad"] > steps["before"]["bad"]]
+    seen = [name for name in CRASHES if steps[name]["bad"]]
     assert not seen, f"in the kernel log after: {', '.join(seen)}"

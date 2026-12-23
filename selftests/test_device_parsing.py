@@ -186,7 +186,8 @@ def test_wifi_firmware_builds_name_device_and_build():
 
 
 def test_nss_firmware_loaded_against_the_default_link():
-    log = "[ 23.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-12.5.bin, line 12.5\n"
+    log = ("[ 23.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-11.4.bin, line 11.4\n"
+           "[ 99.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-12.5.bin, line 12.5\n")
     device = Device(FakeHost({"readlink": "qca-nss0-retail-12.5.bin", "retail": log}))
     assert device.nss_firmware_loaded() == ("qca-nss0-retail-12.5.bin", "qca-nss0-retail-12.5.bin")
 

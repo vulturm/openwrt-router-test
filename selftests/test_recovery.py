@@ -39,6 +39,11 @@ def test_only_a_running_scan_counts(tmp_path):
     assert run_functions(tmp_path, body, "123") == "1\n"
 
 
+def test_only_lines_since_the_crash_count(tmp_path):
+    body = "dmesg() { printf '[   10.1] BUG: old\\n[  200.5] BUG: new\\n[  201.0] fine\\n'; }\nstart=200\nsince_start 'BUG:'"
+    assert run_functions(tmp_path, body, "123").strip() == "1"
+
+
 def test_waiting_for_the_network_has_an_end(tmp_path):
     assert run_functions(tmp_path, "mark_crash one; wait_network; echo back=$back", "123") == "back=0\n"
 

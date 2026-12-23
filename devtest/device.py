@@ -150,14 +150,14 @@ class Device:
                           self.sh("dmesg | grep 'fw_build_id'"))
 
     def nss_firmware_loaded(self):
-        """(file the NSS driver says it loaded, file /lib/firmware's default name points
+        """(file the NSS driver says it loaded last, file /lib/firmware's default name points
         to), or None where the driver does not say."""
-        match = re.search(r"loaded (qca-nss\d-retail[^ ,]*\.bin)", self.sh("dmesg | grep 'retail'"))
-        if not match:
+        loaded = re.findall(r"loaded (qca-nss\d-retail[^ ,]*\.bin)", self.sh("dmesg | grep 'retail'"))
+        if not loaded:
             return None
-        default = re.sub(r"-[\d.]+\.bin$", ".bin", match.group(1))
+        default = re.sub(r"-[\d.]+\.bin$", ".bin", loaded[-1])
         target = self.sh(f"readlink /lib/firmware/{default}") or default
-        return match.group(1), target
+        return loaded[-1], target
 
     # -- Wi-Fi -----------------------------------------------------------------
 
@@ -597,15 +597,8 @@ class Device:
         text = self.sh(f"cat {self.ppe_debugfs}/offload")
         return {name: int(value) for name, value in re.findall(r"^(\w+)\s+(\d+)$", text, re.M)}
 
-    def kernel_log_position(self):
-        """Lines in the kernel log so far, to tell new lines from old."""
-        return self.number("dmesg | wc -l", "the kernel log")
-
-    def kernel_log_since(self, position):
-        return self.lines(f"dmesg | tail -n +{int(position) + 1}")
-
     def kernel_log_after(self, uptime_s):
-        """Kernel log lines logged at or after an uptime; unlike a line count, right when old lines were dropped."""
+        """Kernel log lines logged at or after an uptime."""
         stamped = ((re.match(r"(?:<\d+>)?\[\s*(\d+)\.\d+\]", line), line) for line in self.lines("dmesg"))
         return [line for stamp, line in stamped if stamp and int(stamp.group(1)) >= uptime_s]
 
