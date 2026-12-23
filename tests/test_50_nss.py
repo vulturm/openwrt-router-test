@@ -1,5 +1,7 @@
 """NSS offload"""
 
+import time
+
 import pytest
 
 
@@ -20,6 +22,7 @@ def test_wifi_goes_through_the_nss(device):
 AUTORATE_STATE = "/tmp/nss-autorate.json"
 MAX_AUTORATE_AGE_S = 30
 MIN_REFLECTOR_ANSWERED = 0.9
+REFLECTOR_WINDOW_S = 10
 
 
 @pytest.fixture(scope="module")
@@ -68,12 +71,17 @@ def test_uplink_rate_is_kept_current(device, shapers, report):
         pytest.skip(f"no {AUTORATE_STATE}")
     age = device.file_age_s(AUTORATE_STATE)
     assert age <= MAX_AUTORATE_AGE_S, f"last updated {age} s ago"
+    # The totals also hold the probes sent while the uplink was away, so only new ones count.
+    before = {r.get("addr"): r for r in state.get("reflectors", [])}
+    time.sleep(REFLECTOR_WINDOW_S)
+    state = device.json_file(AUTORATE_STATE) or state
     for reflector in state.get("reflectors", []):
-        sent = reflector.get("sent", 0)
-        if sent:
-            answered = reflector.get("replies", 0) / sent
+        was = before.get(reflector.get("addr"), {})
+        sent = reflector.get("sent", 0) - was.get("sent", 0)
+        if sent > 0:
+            answered = (reflector.get("replies", 0) - was.get("replies", 0)) / sent
             assert answered >= MIN_REFLECTOR_ANSWERED, \
-                f"{reflector.get('addr')} answered {answered:.0%} of probes"
+                f"{reflector.get('addr')} answered {answered:.0%} of {sent} probes in {REFLECTOR_WINDOW_S} s"
     report.note(f"one-way delay {state.get('delay_ms')} ms")
 
 
