@@ -16,6 +16,22 @@ def test_shell_functions_parse():
     assert subprocess.run(["sh", "-n"], input=recovery.FUNCTIONS, text=True).returncode == 0
 
 
+def run_functions(tmp_path, body, guard):
+    (tmp_path / "guard").write_text(guard)
+    script = f"GUARD={tmp_path}/guard STEP={tmp_path}/step GATEWAY=x GIVE_UP_S=0\n{recovery.FUNCTIONS}\n{body}"
+    return subprocess.run(["sh"], input=script.replace("/tmp/last-crash-test", f"{tmp_path}/last"),
+                          capture_output=True, text=True, timeout=10).stdout
+
+
+def test_a_crash_script_ends_once_the_guard_is_gone(tmp_path):
+    assert run_functions(tmp_path, "mark_crash one; echo crashed", "") == ""
+    assert run_functions(tmp_path, "mark_crash one; echo crashed", "123") == "crashed\n"
+
+
+def test_waiting_for_the_network_has_an_end(tmp_path):
+    assert run_functions(tmp_path, "mark_crash one; wait_network; echo back=$back", "123") == "back=0\n"
+
+
 class Rebooting:
     """A device that drops off the network, then answers again."""
 

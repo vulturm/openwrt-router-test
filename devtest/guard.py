@@ -86,7 +86,9 @@ def reboot_reason(device, boot_before):
     if device.boot_id() in ("", boot_before):
         return None
     why = device.sh(f"head -1 {FAILED} 2>/dev/null")
-    return f"{why}; see {FAILED} on the device" if why else "the device rebooted on its own"
+    if why:
+        return f"{why}; see {FAILED} on the device"
+    return "the device rebooted on its own (a kernel crash? see /sys/fs/pstore)"
 
 
 def stop(device, boot_before):

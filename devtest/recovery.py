@@ -15,15 +15,27 @@ from devtest import guard
 PAUSE_S = 630
 LAST_CRASH = "/tmp/last-crash-test"
 MAX_SILENCE_S = 900
+GIVE_UP_S = 400         # a link that answers now and then keeps the guard quiet; past its 300 s all the same
 
 # For the scripts: `mark_crash STEP` right before a crash, then `wait_network`,
 # which sets $back, the seconds from the crash to the first of 20 pings in a row.
+# Both end the script once the guard is gone: the tests were stopped, and nothing
+# would bring the device back after another crash.
 FUNCTIONS = r"""
 seconds() {
     cut -d. -f1 /proc/uptime
 }
 
+stop_without_guard() {
+    if [ ! -s "$GUARD" ]; then
+        exit
+    fi
+}
+
+# The sync: a kernel that panics leaves files still being written empty, such as an agent's saved state.
 mark_crash() {
+    stop_without_guard
+    sync
     echo "$1" > "$STEP"
     seconds > /tmp/last-crash-test
     start=$(seconds)
@@ -32,6 +44,11 @@ mark_crash() {
 wait_network() {
     answered=0
     while [ $answered -lt 20 ]; do
+        stop_without_guard
+        if [ $(( $(seconds) - start )) -ge "$GIVE_UP_S" ]; then
+            back=$GIVE_UP_S
+            break
+        fi
         if ping -c1 -W1 "$GATEWAY" >/dev/null 2>&1; then
             if [ $answered = 0 ]; then
                 back=$(( $(seconds) - start ))
@@ -56,7 +73,8 @@ def wait_since_last_crash(device):
 def run_detached(device, name, gateway, script):
     """Run `script` on the device and return what it left in $RESULT."""
     path = f"/tmp/devtest-{name}"
-    head = f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\n"
+    head = (f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\n"
+            f"GUARD={guard.PID}\nGIVE_UP_S={GIVE_UP_S}\n")
     copied = device.ok(f"rm -f {path}.result {path}.result.part; "
                        f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}{script}\nEND\nsh -n {path}.sh")
     assert copied, "could not copy the script to the device"

@@ -3,7 +3,7 @@
 | | `make crash` | `make nss-crash` |
 |---|---|---|
 | What it breaks | the Wi-Fi firmware, once | the NSS firmware twice, then stops and starts it |
-| Clients drop | once, ~20 s | three times |
+| Clients drop | once, ~20 s | three times, over a minute each |
 | Needs | ath11k debugfs | an NSS driver with a `fault` file in debugfs |
 
 After each step the network must come back, with the same access points and TX
@@ -20,7 +20,7 @@ A router whose only way out is its own Wi-Fi is cut off when a test breaks that
 link. So a small script runs on it during:
 
 - every crash test
-- the active checks, when the default route goes through the Wi-Fi uplink
+- `make active`, `make load` and `make wds`, when the default route goes through the Wi-Fi uplink
 
 If the gateway has not answered for 5 minutes, the guard saves the logs and
 reboots the router, by force if a normal reboot hangs. The table then says what
@@ -31,6 +31,13 @@ the network did not survive:
 The guard removes itself when the tests end, or after 30 minutes if the machine
 running them went away. The log stays in `/root/devtest-failed.log` until the
 next guarded run.
+
+"The router rebooted on its own" means the guard did not do it: most likely the
+kernel crashed. Look in `/sys/fs/pstore`, or where your image archives it.
+
+A kernel that crashes can leave files that were just written empty. The tests
+flush them to flash before each crash, but keep a backup of the router's
+settings (`sysupgrade -b`) all the same.
 
 If the guard cannot start, the tests that need it do not run. It cannot help a
 kernel that has stopped: keep a hand near the power plug.
