@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 
 import pytest
 import testinfra
@@ -75,13 +76,29 @@ def client_load(device, settings):
     def refused():
         return sum(n for name, n in device.nss_flow_counters().items() if name.endswith((" firmware", " full")))
 
+    mac = settings["client_mac"].lower()
+
+    def wait_for_client():
+        deadline = time.monotonic() + settings["client_wait_s"]
+        while mac and device.client_connected_s(mac) is None:
+            if time.monotonic() > deadline:
+                pytest.skip(f"the client {mac} is not on this device")
+            time.sleep(5)
+
+    def require_client_stayed(seconds):
+        if mac and (device.client_connected_s(mac) or 0) < seconds:
+            pytest.skip(f"the client {mac} left this device during the load")
+
     def run():
+        wait_for_client()
+        started = time.monotonic()
         pushed_before, refused_before = device.nss_connections_pushed(), refused()
         bytes_before = device.station_rx_bytes()
         try:
             uploads, succeeded = load.upload_from(client, settings["load_url"], settings["load_seconds"])
         except load.LoadError as error:
             pytest.skip(str(error))
+        require_client_stayed(int(time.monotonic() - started))
         return {"uploads": uploads, "succeeded": succeeded,
                 "offered": device.nss_connections_pushed() - pushed_before,
                 "received_mb": (device.station_rx_bytes() - bytes_before) // 1000000,
