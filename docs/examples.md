@@ -1,48 +1,45 @@
 # Examples
 
-The router is `root@192.0.2.10` in all of these.
+These use the router named in `devtest.local.toml`. For another one, add
+`HOST=root@192.0.2.11` to any command.
 
 **You are about to flash a new image.** Run the tests before and after, at a
 similar uptime, so the new image is compared with the old one:
 
-    make test HOST=root@192.0.2.10
+    make test
     # flash, wait for the router to come back
-    make test HOST=root@192.0.2.10
+    make test
 
 **You want a deploy script to stop when something is broken:**
 
-    make test HOST=root@192.0.2.10 || exit 1
+    make test || exit 1
 
 **You are chasing one problem.** `ONLY=` takes a word from the name of a check
-or its file, and `or` / `not`:
+or its file:
 
-    make test HOST=root@192.0.2.10 ONLY=backhaul
-    make test HOST=root@192.0.2.10 ONLY="nss or ath11k"
+    make test ONLY=backhaul
+    make test ONLY="nss or ath11k"
 
 **You changed something in the Wi-Fi driver:**
 
-    make test HOST=root@192.0.2.10 ACTIVE=1
-    make crash HOST=root@192.0.2.10
+    make active
+    make crash
 
-**You changed something in the NSS driver.** A phone on the router's Wi-Fi adds
-the load that finds refused connections:
+**You changed something in the NSS driver:**
 
-    make nss-crash HOST=root@192.0.2.10 CLIENT=phone
-    make test HOST=root@192.0.2.10 ACTIVE=1 CLIENT=phone ONLY=loaded
+    make load
+    make nss-crash
 
-**You changed something about 4-address (WDS) links.** A second OpenWrt router
-is moved behind this one for the test:
+**You changed something about 4-address (WDS) links:**
 
-    make test HOST=root@192.0.2.10 ACTIVE=1 CHILD=root@192.0.2.20 ONLY=child
-    make aging HOST=root@192.0.2.10 CHILD=root@192.0.2.20
+    make wds
+    make aging      # 6 more minutes: a silent host must be forgotten
 
 **You suspect a memory leak:**
 
-    make soak HOST=root@192.0.2.10 MINUTES=60
+    make soak MINUTES=60
 
-**One limit does not fit your router.** Any value in `devtest.toml` can be
-changed for one run:
+**One limit does not fit your router.** Change any value of `devtest.toml` for
+one run:
 
-    DEVTEST_MIN_FREE_MB=40 make test HOST=root@192.0.2.10
-
-How to set up `CLIENT=` and `CHILD=` is in [helpers.md](helpers.md).
+    DEVTEST_MIN_FREE_MB=40 make test

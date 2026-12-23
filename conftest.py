@@ -22,8 +22,8 @@ COLOURS = {"PASS": "green", "WARN": "yellow", "FAIL": "red", "SKIP": "white"}
 
 def pytest_addoption(parser):
     group = parser.getgroup("devtest")
-    group.addoption("--device", default=os.environ.get("DEVTEST_HOST"),
-                    help="the device to check, as user@address (or DEVTEST_HOST)")
+    group.addoption("--device", default=None,
+                    help="the device to check, as user@address; empty: `host` of the settings")
     group.addoption("--soak-minutes", type=int, default=30, help="how long `make soak` watches memory")
 
 
@@ -39,7 +39,7 @@ def device(request):
     """The device under test, connected on first use so the selftests need none."""
     cfg = request.config
     if DEVICE_KEY not in cfg.stash:
-        cfg.stash[DEVICE_KEY] = connect(cfg.getoption("--device"))
+        cfg.stash[DEVICE_KEY] = connect(target(cfg))
     return cfg.stash[DEVICE_KEY]
 
 
@@ -48,7 +48,7 @@ def guarded(request):
     """Keep a guard on the device while a module runs that can cut it off."""
     marks = {mark.name for mark in request.node.iter_markers()}
     crashes = marks & {"crash", "nss_crash"}
-    if not crashes and "active" not in marks:
+    if not crashes and not marks & {"active", "load", "wds"}:
         yield
         return
     device, settings = request.getfixturevalue("device"), request.getfixturevalue("settings")
@@ -66,25 +66,40 @@ def guarded(request):
 @pytest.fixture(scope="session")
 def client_load(device, settings):
     """Runs the load from the Wi-Fi client; returns how many connections the NSS was offered and refused meanwhile."""
-    client = settings["load_client"]
+    client = settings["client"]
     if not client:
-        pytest.skip("no client to load from (CLIENT=)")
+        pytest.skip("no Wi-Fi client named (client)")
     if not device.nss_debugfs or not device.has(f"{device.nss_debugfs}/flows"):
         pytest.skip("no NSS flow table")
 
     def refused():
-        return sum(n for name, n in device.nss_flow_counters().items() if name.endswith(" firmware"))
+        return sum(n for name, n in device.nss_flow_counters().items() if name.endswith((" firmware", " full")))
 
     def run():
         pushed_before, refused_before = device.nss_connections_pushed(), refused()
+        bytes_before = device.station_rx_bytes()
         try:
             uploads, succeeded = load.upload_from(client, settings["load_url"], settings["load_seconds"])
         except load.LoadError as error:
             pytest.skip(str(error))
         return {"uploads": uploads, "succeeded": succeeded,
-                "accelerated": device.nss_connections_pushed() - pushed_before,
+                "offered": device.nss_connections_pushed() - pushed_before,
+                "received_mb": (device.station_rx_bytes() - bytes_before) // 1000000,
                 "refused": refused() - refused_before}
     return run
+
+
+@pytest.fixture(scope="session")
+def connect_to():
+    """Connects to another device than the one under test; its connections close with the run."""
+    others = []
+
+    def open_connection(target):
+        others.append(connect(target))
+        return others[-1]
+    yield open_connection
+    for other in others:
+        disconnect(other)
 
 
 class Report:
@@ -115,6 +130,14 @@ def pytest_configure(config):
     config.stash[RESULTS_KEY] = []
 
 
+def target(cfg):
+    """The device to check: --device, else `host` of the settings."""
+    named = cfg.getoption("--device") or config.load()["host"]
+    if not named:
+        pytest.exit("name the router to check: HOST=root@192.0.2.10, or host in devtest.local.toml", returncode=2)
+    return named
+
+
 def connect(target):
     """One SSH connection to the device, or a plain-words exit when there is none."""
     if not target:
@@ -130,7 +153,9 @@ def connect(target):
         pytest.exit(f"cannot log in to {target} over SSH: {why}\n"
                     "Is it up, and does this machine hold a key it accepts? (ssh-copy-id, or ssh -A from one that does)",
                     returncode=2)
-    return Device(host)
+    device = Device(host)
+    device.target = target
+    return device
 
 
 def login_problem(host):
@@ -149,13 +174,16 @@ def login_problem(host):
 def pytest_sessionstart(session):
     """Connect before the run when a device is named, so the header can describe it."""
     cfg = session.config
-    if cfg.getoption("--device") and not cfg.option.collectonly:
-        cfg.stash[DEVICE_KEY] = connect(cfg.getoption("--device"))
+    if cfg.getoption("--device") is not None and not cfg.option.collectonly:
+        cfg.stash[DEVICE_KEY] = connect(target(cfg))
 
 
 def pytest_unconfigure(config):
+    disconnect(config.stash.get(DEVICE_KEY, None))
+
+
+def disconnect(device):
     """Close the shared SSH connection and remove its socket."""
-    device = config.stash.get(DEVICE_KEY, None)
     control_dir = getattr(device and device.host, "control_dir", None)
     if control_dir:
         subprocess.run(["ssh", "-o", f"ControlPath={control_dir}/socket", "-O", "exit", "devtest"],
@@ -168,7 +196,7 @@ def pytest_report_header(config):
     if device is None:
         return None
     up = device.uptime_s()
-    return (f"device: {device.hostname} ({config.getoption('--device')}), {device.revision}, "
+    return (f"device: {device.hostname} ({device.target}), {device.revision}, "
             f"kernel {device.kernel}, up {up // 3600} h {up % 3600 // 60} min")
 
 

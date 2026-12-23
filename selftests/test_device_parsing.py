@@ -236,3 +236,28 @@ def test_nss_connections_pushed_adds_routed_and_bridged():
     flows = "bound 0 pushed 7\nbridged on 1 pushed 3565\n"
     device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "flows": flows}))
     assert device.nss_connections_pushed() == 3572
+
+
+WDS = """learned 12 group 3 mec 33 ap 0
+added 4 moved 1 readded 0 refused 0 map_refused 1 wmi_failed 0 no_room 0 echo_dropped 161
+active 374 aged 0
+entries 2 of 512
+02:00:00:00:00:01 via 02:00:00:00:00:10 peer 13 vdev 5 wds downstream ast 429 idle 9s
+02:00:00:00:00:02 via 02:00:00:00:00:20 peer 15 vdev 6 mec ast 219 unmapped idle 0s
+"""
+
+
+def test_wds_table():
+    table = Device(FakeHost({"wds": WDS})).wds_table()
+    assert table["counters"]["map_refused"] == 1 and table["counters"]["aged"] == 0
+    assert (table["used"], table["room"]) == (2, 512)
+    assert table["entries"]["02:00:00:00:00:01"] == {
+        "via": "02:00:00:00:00:10", "peer": 13, "downstream": True, "idle": 9}
+    assert not table["entries"]["02:00:00:00:00:02"]["downstream"]
+    assert Device(FakeHost({})).wds_table() is None
+
+
+def test_stations_of_a_bss():
+    out = "02:00:00:00:00:01\nflags=[AUTH]\nconnected_time=40\n02:00:00:00:00:02\nconnected_time=3\n"
+    assert Device(FakeHost({"all_sta": out})).bss_stations("wlan0") == [
+        ("02:00:00:00:00:01", 40), ("02:00:00:00:00:02", 3)]

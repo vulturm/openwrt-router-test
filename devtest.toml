@@ -1,6 +1,7 @@
 # What "healthy" means for the device under test. Every value can be
 # overridden from the environment as DEVTEST_<NAME>, e.g. DEVTEST_GATEWAY=10.0.0.1.
 
+host = ""                         # the router to check, as user@address (HOST= wins)
 gateway = ""                      # pinged from the device; empty = its default route
 ping_count = 20                   # pings, 0.2 s apart; any loss fails
 min_free_mb = 60                  # less available memory than this fails
@@ -11,15 +12,20 @@ max_slab_growth_mb = 8             # vs the previous image: more unreclaimable s
 uplink_signal_tolerance_db = 4     # vs the previous image: a bigger signal change is not comparable
 uplink_rate_tolerance = 0.3        # vs the previous image: a rate this much lower warns
 uplink_retry_tolerance_pct = 10    # vs the previous image: this many more points of retries warns
-delta_window_s = 15
-min_uplink_share = 0.3           # make test ACTIVE=1: upload below this share of the uplink's PHY rate fails               # error counters are read twice, this far apart
+delta_window_s = 15              # error counters are read twice, this far apart
+min_uplink_share = 0.3           # make active: an upload below this share of the uplink's PHY rate fails
 min_nss_buffer_reserve = 10240   # NSS buffers left for connections once the receive rings are full
 
-# The load from a Wi-Fi client (make test ACTIVE=1 CLIENT=..., make nss-crash CLIENT=...).
-load_client = ""                  # an SSH destination on this device's Wi-Fi, with curl; empty = no load
+# The load from a Wi-Fi client (make load, make nss-crash).
+client = ""                       # an SSH destination on this device's Wi-Fi, with curl; empty = no load
 load_url = "https://speed.cloudflare.com/__up"   # takes the uploads
 load_seconds = 60
 load_min_connections = 300        # fewer than this reaching the NSS says nothing
+
+# A 4-address station of this device (make wds, make aging).
+wds_peer = ""                     # an OpenWrt router whose Wi-Fi uplink may be moved here; empty = none
+wds_reconnects = 10
+raw_python = "python3 -"          # a python3 that may open raw sockets and reads the program from its input
 
 # make soak: how often to sample, and how much memory may go per hour.
 soak_every_s = 60

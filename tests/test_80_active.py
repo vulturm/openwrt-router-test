@@ -1,6 +1,6 @@
 """Active checks (change something briefly, then put it back)"""
 
-# Run with `make test ACTIVE=1`. Each check undoes what it changes, and none
+# Run with `make active`. Each check undoes what it changes, and none
 # drops a client, but the uplink may stall for a moment.
 
 import shutil
@@ -112,14 +112,3 @@ def test_uplink_carries_a_fair_share_of_its_phy_rate(device, settings, iperf_ser
     assert share >= settings["min_uplink_share"], \
         f"{mbps:.0f} of {phy:.0f} Mbit/s PHY ({share:.0%}): aggregation is probably off"
     report.note(f"{mbps:.0f} of {phy:.0f} Mbit/s PHY ({share:.0%})")
-
-
-def test_nss_takes_every_connection_of_a_loaded_client(settings, client_load, report):
-    """The NSS refuses no connection while a client opens hundreds of them"""
-    load = client_load()
-    if load["accelerated"] < settings["load_min_connections"]:
-        pytest.skip(f"only {load['accelerated']} connections reached the NSS of {load['uploads']} uploads: "
-                    "is the client on this device?")
-    assert not load["refused"], f"{load['refused']} of {load['accelerated']} refused"
-    report.note(f"{load['accelerated']} connections, none refused; "
-                f"{load['succeeded']} of {load['uploads']} uploads done")

@@ -11,7 +11,7 @@
 or the router could not be reached, so a deploy script can stop on it.
 
 Error counters are read twice, 15 seconds apart. Every boot leaves a few errors
-behind, so only one that is still happening fails.
+behind, so only one that is still happening fails. An old one may show as WARN.
 
 ## Changing the limits
 

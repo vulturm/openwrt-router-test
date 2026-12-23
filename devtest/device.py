@@ -273,6 +273,40 @@ class Device:
                 vlans[mac] = int(line.split("=", 1)[1])
         return vlans
 
+    def bss_stations(self, bss):
+        """(mac, seconds connected) of each station hostapd has on a BSS."""
+        stations = []
+        for line in self.lines(f"hostapd_cli -i {bss} all_sta"):
+            if MAC.match(line):
+                stations.append((line, 0))
+            elif stations and line.startswith("connected_time="):
+                stations[-1] = (stations[-1][0], int(line.split("=", 1)[1]))
+        return stations
+
+    def wds_station_interfaces(self):
+        """mac -> the interface hostapd made for that 4-address station (wlan0.sta1)."""
+        rows = self.lines("""
+            for path in /sys/class/net/*.sta[0-9]*; do
+                if [ -e "$path" ]; then
+                    interface=$(basename "$path")
+                    echo "$interface $(iw dev "$interface" station dump | awk '/^Station/ {print $2; exit}')"
+                fi
+            done""")
+        return {mac: interface for interface, _, mac in (row.partition(" ") for row in rows) if mac}
+
+    def wds_table(self):
+        """ath11k's table of the hosts behind 4-address links, or None where it has none:
+        {'counters': {name: n}, 'used': n, 'room': n, 'entries': {mac: {via, peer, downstream, idle}}}."""
+        text = self.sh("cat /sys/kernel/debug/ath11k/*/wds 2>/dev/null")
+        size = re.search(r"^entries (\d+) of (\d+)", text, re.M)
+        if not size:
+            return None
+        counters = {name: int(n) for name, n in re.findall(r"(\w+) (\d+)", text[:size.start()])}
+        rows = re.findall(r"^(\S{17}) via (\S{17}) peer (\d+) (.*) idle (\d+)s$", text, re.M)
+        entries = {mac: {"via": via, "peer": int(peer), "downstream": " downstream" in rest, "idle": int(idle)}
+                   for mac, via, peer, rest, idle in rows}
+        return {"counters": counters, "used": int(size.group(1)), "room": int(size.group(2)), "entries": entries}
+
     def station_on(self, interface, mac):
         """True if the kernel has the station on that interface."""
         return self.ok(f"iw dev {interface} station get {mac} >/dev/null 2>&1")
@@ -311,12 +345,27 @@ class Device:
         return self.sh("iw dev | awk '/Interface/{i=$2} /type managed/{print i; exit}'") or None
 
     def reached_over_wifi(self):
-        """True if the default route may leave through the Wi-Fi uplink, on its own or as a port of the bridge."""
+        """True if the default route may leave through the Wi-Fi uplink, however many bridges and VLANs are between."""
         route = self.sh("ip -4 route show default | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p' | head -1")
         if not self.uplink or not route:
             return False
-        ports = self.sh(f"ls /sys/class/net/{route}/brif 2>/dev/null").split()
-        return any(name.split(".")[0] == self.uplink for name in [route, *ports])
+        below = self.lines("""
+            below() {
+                echo "$1"
+                for lower in /sys/class/net/"$1"/lower_*; do
+                    if [ -e "$lower" ]; then
+                        below "${lower##*/lower_}"
+                    fi
+                done
+            }
+            below """ + route)
+        return self.uplink in below
+
+    def station_rx_bytes(self):
+        """Bytes received from the stations now on every access point."""
+        text = self.sh("for i in $(iw dev | awk '/Interface/{i=$2} /type AP/{print i}'); do"
+                       " iw dev $i station dump | grep 'rx bytes'; done")
+        return sum(int(n) for n in re.findall(r"rx bytes:\s*(\d+)", text))
 
     def uplink_link(self):
         """{'connected': bool, 'signal': dBm or None, 'bitrate': Mbit/s or None}."""

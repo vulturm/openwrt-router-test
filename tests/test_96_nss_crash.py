@@ -11,14 +11,19 @@ from devtest import recovery
 pytestmark = pytest.mark.nss_crash
 
 SETTLE_S = 15
+CLIENT_IS_HERE_MB = 100  # the stations sent this much during the load, so it did come through this device
 MIN_BUFFERS_BACK = 0.9
+BUFFER_KB = 4
 
 SCRIPT = r"""
+# Read at every step: the radios log so much in a restart that the first one is gone from dmesg by the end.
 measure() {
+    booted=$(dmesg | sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' | tail -1)
+    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted')
     ceiling=$(dmesg | sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
-    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab" >> "$RESULT.part"
+    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad" >> "$RESULT.part"
 }
 
 measure before
@@ -65,13 +70,13 @@ def test_network_comes_back_after_each_step(nss_crash, settings, report):
     report.note(f"back after {', '.join(map(str, back))} s")
 
 
-def test_the_nss_really_stopped(device, nss_crash):
+def test_the_nss_really_stopped(nss_crash):
     """The NSS did restart each time (the test itself worked)"""
-    before, steps = nss_crash
+    _, steps = nss_crash
     assert steps["stopped"]["running"] == 0, "the NSS was still running after it was stopped"
     assert all(steps[name]["running"] == 1 for name in RUNNING_AGAIN), "the NSS was not running after a step"
-    boots = [line for line in device.kernel_log_after(before["uptime"]) if "core 0 booted" in line]
-    assert len(boots) >= len(RUNNING_AGAIN), f"it booted {len(boots)} times for {len(RUNNING_AGAIN)} restarts"
+    boots = [steps[name].get("booted", 0) for name in ("before", *RUNNING_AGAIN)]
+    assert all(a < b for a, b in zip(boots, boots[1:])), f"it last booted {boots} s after the kernel at each step"
 
 
 def test_buffer_ceiling_is_unchanged(nss_crash, report):
@@ -85,14 +90,17 @@ def test_buffer_ceiling_is_unchanged(nss_crash, report):
 
 
 def test_buffers_come_back(nss_crash, report):
-    """Every buffer is returned at a stop and lent again after it"""
+    """The buffers are freed at a stop and lent again after it"""
+    # The driver's count of lent buffers is only reset at the next start, so a stop shows in the memory.
     _, steps = nss_crash
-    assert steps["stopped"]["buffers"] == 0, f"{steps['stopped']['buffers']} buffers still lent to a stopped NSS"
     before = steps["before"]["buffers"]
+    freed_mb = (steps["before"]["slab"] - steps["stopped"]["slab"]) // 1024
+    lent_mb = before * BUFFER_KB // 1024
+    assert freed_mb >= lent_mb / 2, f"the stop freed {freed_mb} MB of the {lent_mb} MB lent"
     short = {name: steps[name]["buffers"] for name in RUNNING_AGAIN
              if steps[name]["buffers"] < MIN_BUFFERS_BACK * before}
     assert not short, f"{before} before, then " + ", ".join(f"{name} {n}" for name, n in short.items())
-    report.note(f"{before} lent before, {steps['restarted']['buffers']} after")
+    report.note(f"{before} lent before, {steps['restarted']['buffers']} after; the stop freed {freed_mb} MB")
 
 
 def test_memory_does_not_grow(nss_crash, settings, report):
@@ -116,7 +124,9 @@ def test_every_bss_and_tx_power_is_back(device, nss_crash):
 
 def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash):
     """The recovery left no oops, warning or halted NSS firmware"""
-    before, _ = nss_crash
+    before, steps = nss_crash
+    seen = {name: step["bad"] for name, step in steps.items() if step["bad"] > steps["before"]["bad"]}
+    assert not seen, f"in the kernel log after {', '.join(seen)}"
     words = ("Oops", "BUG:", "Unable to handle", "cut here", "WARNING:", "leaving it halted")
     bad = [line for line in device.kernel_log_after(before["uptime"]) if any(w in line for w in words)]
     assert not bad, bad[0][:90]
@@ -125,8 +135,10 @@ def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash):
 def test_connections_are_accelerated_again(nss_crash, client_load, report):
     """After the restarts the NSS takes a client's connections again"""
     load = client_load()
-    if not load["accelerated"]:
-        report.warn(f"none of {load['uploads']} uploads went to the NSS: is the client still on this device?")
+    assert not load["refused"], f"{load['refused']} refused, {load['offered']} offered"
+    if not load["offered"]:
+        said = f"none of {load['uploads']} uploads was offered to the NSS"
+        assert load["received_mb"] < CLIENT_IS_HERE_MB, f"{said}, yet {load['received_mb']} MB came in over Wi-Fi"
+        report.warn(f"{said}: is the client still on this device?")
         return
-    assert not load["refused"], f"{load['refused']} of {load['accelerated']} connections refused"
-    report.note(f"{load['accelerated']} connections, none refused")
+    report.note(f"{load['offered']} connections, none refused")

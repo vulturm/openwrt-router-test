@@ -13,9 +13,9 @@ def test_uplink_is_four_address(device, uplink):
 - `report.note(...)` adds a measurement to a PASS, `report.warn(...)` makes it a WARN.
 - `pytest.skip("why")` when it does not apply to this router or image.
 - Use a few short commands: the router may have only BusyBox.
-- If it can cut the router off, mark its file `active`, so the guard runs beside it.
+- If it can cut the router off, mark its file `active`, so it runs only with `make active`, and the guard beside it.
 
-Try it with `make test HOST=... ONLY=<name>`. If you changed a parser, add a
+Try it with `make test ONLY=<name>`. If you changed a parser, add a
 sample of the output to `selftests/` and run `make selftest`, which needs no router.
 
 ## Where things are
@@ -27,7 +27,7 @@ sample of the output to `selftests/` and run `make selftest`, which needs no rou
 | `devtest/config.py` | loads `devtest.toml` and the overrides |
 | `devtest/guard.py` | the script that reboots a router cut off from its network |
 | `devtest/recovery.py` | runs a crash on the router and waits for its result |
-| `devtest/load.py` | the uploads from `CLIENT=` |
-| `devtest/child.py`, `devtest/responder.py` | moving `CHILD=` here, and the made-up hosts |
+| `devtest/load.py` | the uploads of `make load` |
+| `devtest/wds_peer.py`, `devtest/responder.py` | moving the second router here, and the made-up hosts |
 | `conftest.py` | the SSH connection, the fixtures, the results table |
 | `selftests/` | tests of the harness itself |

@@ -45,7 +45,9 @@ def test_every_client_power_save_is_known(device, report):
     stations = device.station_power_save()
     if not stations:
         pytest.skip("no client has peer_ps_state")
-    untracked = [mac for _, mac, state in stations if state not in ("0", "1")]
+    # The firmware reports changes only, and a router behind a 4-address link never dozes.
+    routers = device.wds_station_interfaces()
+    untracked = [mac for _, mac, state in stations if state not in ("0", "1") and mac not in routers]
     assert not untracked, f"not tracked: {', '.join(untracked)}"
     dozing = sum(1 for _, _, state in stations if state == "1")
     report.note(f"{dozing} of {len(stations)} dozing")

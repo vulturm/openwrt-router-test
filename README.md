@@ -6,9 +6,14 @@ table. Nothing gets installed on the router.
 
 ## Quick start
 
-You need Python 3 and a router that accepts your SSH key.
+You need Python 3 and a router that accepts your SSH key. Write its address
+once, in a file named `devtest.local.toml` (git ignores it):
 
-    make test HOST=root@192.0.2.10
+    host = "root@192.0.2.10"
+
+Then run:
+
+    make test
 
 It takes about 25 seconds, changes nothing, and ends with a table like this:
 
@@ -23,29 +28,30 @@ It takes about 25 seconds, changes nothing, and ends with a table like this:
 
 ## What you can run
 
-Add `HOST=root@192.0.2.10` to each command.
-
 | Command | What it does | Clients notice? |
 |---|---|---|
 | `make test` | reads the state of everything | no |
-| `make test ONLY=nss` | only the checks with that word in their name | no |
-| `make test ACTIVE=1` | also breaks small things and puts them back | short stalls |
+| `make active` | also breaks small things and puts them back | short stalls |
+| `make load` | opens many connections from a phone | slower for a minute |
+| `make wds` | tests the 4-address (WDS) link to a second router | those behind that router |
 | `make crash` | crashes the Wi-Fi firmware, checks it recovers | off for ~20 s |
-| `make nss-crash` | crashes and restarts the NSS firmware | off three times |
-| `make soak MINUTES=60` | watches memory for a leak | no |
+| `make nss-crash` | crashes and restarts the NSS firmware | off three times, over a minute each |
+| `make soak` | watches memory for a leak, 30 minutes | no |
 
-`make list` prints every check. `make help` prints every command.
+`make load` and `make wds` need [a phone or a second router](docs/helpers.md).
+`make help` prints every command, `make list` every check.
 
-**Before `ACTIVE=1` or a crash test:** a small guard script runs on the router
-and reboots it if it loses its network for 5 minutes. If the kernel itself
-hangs, only the power plug helps, so do not run these on a router you cannot reach.
+**Before anything but `make test` and `make soak`:** a small guard script runs
+on the router and reboots it if it loses its network for 5 minutes. If the
+kernel itself hangs, only the power plug helps, so do not run these on a router
+you cannot reach.
 
 ## Read more when you need it
 
 - [Examples](docs/examples.md): the usual situations, ready to copy
 - [Reading the results](docs/results.md): thresholds, comparing two images
 - [Crash tests and the guard](docs/crash-tests.md): what happens, where the logs are
-- [Testing with a phone or a second router](docs/helpers.md): `CLIENT=` and `CHILD=`
+- [Testing with a phone or a second router](docs/helpers.md): for `make load` and `make wds`
 - [Adding a check](docs/adding-a-check.md): where things are, a short example
 
 It was written for an ath11k access point with NSS offload. On other routers,

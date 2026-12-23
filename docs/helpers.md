@@ -1,40 +1,42 @@
 # Testing with a phone or a second router
 
-Some faults show only under load, or only with a router behind the router. These
-checks are skipped until you name a helper.
+Some faults show only under load, or only with a router behind the router. Name
+the helpers you have in `devtest.local.toml`:
 
-## `CLIENT=`: a phone or laptop that makes the load
+    host = "root@192.0.2.10"        # the router you test
+    client = "phone"                # makes the load
+    wds_peer = "root@192.0.2.20"    # connects to the tested router over 4-address Wi-Fi
+
+Each value is anything `ssh` accepts, such as `ssh://user@192.0.2.30:8022`, and
+each helper must accept your SSH key.
+
+## `make load`: a phone or laptop
 
 Finds connections the NSS firmware refuses when many are opened at once.
 
-    make test HOST=root@192.0.2.10 ACTIVE=1 CLIENT=phone ONLY=loaded
-
-The client must:
-
-- be on the tested router's own Wi-Fi
-- accept your SSH key (`CLIENT=` is anything `ssh` accepts, such as `ssh://user@192.0.2.30:8022`)
-- have `curl`; an Android phone with Termux will do
+The client must be on the tested router's own Wi-Fi and have `curl`. An Android
+phone with Termux will do.
 
 It uploads for a minute, 24 files at a time, to a public speed test. That can be
-several GB, so do not use a metered link. `load_url` in `devtest.toml` takes
-another server.
+several GB, so do not use a metered link. `load_url` takes another server.
+`make nss-crash` uses the client too, to see that connections are accelerated
+again after the restarts.
 
-## `CHILD=`: a second OpenWrt router
+## `make wds`: a second OpenWrt router
 
 Finds faults with the hosts behind a 4-address (WDS) link: a host that moves,
-reconnects of the link, a host that falls silent.
+reconnects of the link. `make aging` waits for a host that falls silent.
 
-    make test HOST=root@192.0.2.10 ACTIVE=1 CHILD=root@192.0.2.20 ONLY=child
-    make aging HOST=root@192.0.2.10 CHILD=root@192.0.2.20
+    second router  --- 4-address Wi-Fi --->  tested router  --->  your network
 
-The child must have a Wi-Fi uplink with the same SSID as one of the tested
-router's access points. The tests move that uplink here, hold it, and let it go
+The second router's Wi-Fi uplink must use the same SSID and band as an access
+point of the tested router that takes 4-address stations (`wds '1'`). The test moves that uplink here, holds it, and lets it go
 back where it was.
 
-- Whatever is behind the child loses its network for a few seconds, about 12 times.
-- If the tested router disappears for a minute, the child lets go by itself, so it is not left cut off.
+- Whatever is behind the second router loses its network for a few seconds, about 12 times.
+- If the tested router disappears for a minute, the second one lets go by itself, so it is not left cut off.
 
 One check plays a host on your wired network and needs raw sockets. If you do
-not run it as root, name a python3 that may open them, in `devtest.local.toml`:
+not run it as root, name a python3 that may open them:
 
-    raw_python = "docker run -i --rm --net=host --cap-add NET_RAW --entrypoint python3 IMAGE -"
+    raw_python = "docker run -i --rm --init --net=host --cap-add NET_RAW --entrypoint python3 IMAGE -"
