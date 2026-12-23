@@ -1,8 +1,9 @@
 """NSS crash recovery"""
 
-# Run with `make nss-crash`. Two NSS firmware faults in a row, the second
-# during a scan, then a stop and a start: each takes every radio down with it. The device runs it on its own,
-# and the guard reboots it if the network stays away.
+# Run with `make nss-crash`. Two NSS firmware faults in a row, the second during
+# a scan, then a stop and a start, then a fault while the firmware file cannot be
+# found: each takes every radio down with it. The device runs it on its own, and
+# the guard reboots it if the network stays away.
 
 import pytest
 
@@ -19,11 +20,11 @@ SCRIPT = r"""
 # Read at every step: the radios log so much in a restart that the first one is gone from dmesg by the end.
 measure() {
     booted=$(dmesg | sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' | tail -1)
-    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted')
+    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted|pagealloc:')
     ceiling=$(dmesg | sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
-    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad scans=$scanning" >> "$RESULT.part"
+    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad at=$(seconds) scans=$scanning" >> "$RESULT.part"
 }
 
 measure before
@@ -48,8 +49,28 @@ sleep 5
 wait_network
 sleep $SETTLE
 measure restarted "$back"
+
+# Last, because the kernel may warn about the radios it cannot start.
+firmware=$(cat "$NAME")
+mark_crash "the NSS firmware was not found after a fault"
+printf missing > "$NAME"
+echo 1 > "$NSS/fault"
+sleep "$MISSING"
+fatal=$(dmesg | grep -cE "$FATAL")
+measure missing
+echo "fatal seen=$fatal" >> "$RESULT.part"
+printf '%s' "$firmware" > "$NAME"
+echo 1 > "$NSS/boot"
+sleep 5
+wait_network
+sleep $SETTLE
+measure found "$back"
+echo "fatal-after seen=$(dmesg | grep -cE "$FATAL")" >> "$RESULT.part"
 mv "$RESULT.part" "$RESULT"
 """
+FATAL = "Oops|BUG:|Unable to handle|blocked for more than|pagealloc:"
+MISSING_S = 30
+FIRMWARE_NAME = "/sys/module/nss_wifi_drv/parameters/firmware"
 RUNNING_AGAIN = ("fault-1", "fault-2", "restarted")
 
 
@@ -60,7 +81,10 @@ def nss_crash(device, settings):
         pytest.skip("this build cannot fault the NSS on request")
     recovery.wait_since_last_crash(device)
     before = {"uptime": device.uptime_s(), "power": device.tx_powers(), "bsses": device.bsses()}
-    script = f"NSS={device.nss_debugfs}\nSETTLE={SETTLE_S}\n{SCRIPT}"
+    if not device.sh(f"cat {FIRMWARE_NAME}"):
+        pytest.skip("this build does not name its NSS firmware")
+    script = (f"NSS={device.nss_debugfs}\nSETTLE={SETTLE_S}\nNAME={FIRMWARE_NAME}\nMISSING={MISSING_S}\n"
+              f"FATAL='{FATAL}'\n{SCRIPT}")
     result = recovery.run_detached(device, "nss-crash", settings["gateway"] or device.default_gateway(), script)
     return before, recovery.parse_steps(result)
 
@@ -87,7 +111,7 @@ def test_the_nss_really_stopped(nss_crash, report):
 def test_buffer_ceiling_is_unchanged(nss_crash, report):
     """The buffer pool has the same ceiling after every restart"""
     _, steps = nss_crash
-    ceilings = [step.get("ceiling") for step in steps.values()]
+    ceilings = [steps[name].get("ceiling") for name in ("before", *RUNNING_AGAIN, "found")]
     if None in ceilings:
         pytest.skip("this build does not log its buffer pool")
     assert len(set(ceilings)) == 1, f"{' -> '.join(map(str, ceilings))}"
@@ -118,7 +142,7 @@ def test_memory_does_not_grow(nss_crash, settings, report):
 
 
 def test_every_bss_and_tx_power_is_back(device, nss_crash):
-    """Every BSS is enabled again, at the TX power it had"""
+    """Every BSS is enabled again after all of it, at the TX power it had"""
     before, _ = nss_crash
     off = [b for b in before["bsses"] if not device.bss_enabled(b)]
     assert not off, f"not enabled: {', '.join(off)}"
@@ -130,11 +154,26 @@ def test_every_bss_and_tx_power_is_back(device, nss_crash):
 def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash):
     """The recovery left no oops, warning or halted NSS firmware"""
     before, steps = nss_crash
-    seen = {name: step["bad"] for name, step in steps.items() if step["bad"] > steps["before"]["bad"]}
+    seen = {name: steps[name]["bad"] for name in RUNNING_AGAIN if steps[name]["bad"] > steps["before"]["bad"]}
     assert not seen, f"in the kernel log after {', '.join(seen)}"
-    words = ("Oops", "BUG:", "Unable to handle", "cut here", "WARNING:", "leaving it halted")
-    bad = [line for line in device.kernel_log_after(before["uptime"]) if any(w in line for w in words)]
+    words = ("Oops", "BUG:", "Unable to handle", "cut here", "WARNING:", "leaving it halted", "pagealloc:")
+    later = set(device.kernel_log_after(steps["restarted"]["at"]))
+    bad = [line for line in device.kernel_log_after(before["uptime"]) if line not in later and any(w in line for w in words)]
     assert not bad, bad[0][:90]
+
+
+def test_a_missing_firmware_is_survived(nss_crash, settings, report):
+    """A restart that does not find its firmware breaks nothing, and the next one brings the network back"""
+    _, steps = nss_crash
+    assert steps["missing"]["running"] == 0, "the NSS ran without its firmware, so nothing was tested"
+    fatal = max(steps["fatal"]["seen"], steps["fatal-after"]["seen"])
+    assert not fatal, f"{fatal} oopses or hung tasks in the kernel log"
+    assert steps["found"]["running"] == 1, "the NSS did not start once its firmware was back"
+    back = steps["found"]["back"] - MISSING_S
+    assert back <= settings["max_crash_recovery_s"], f"back {back} s after the firmware was"
+    grown = (steps["found"]["slab"] - steps["restarted"]["slab"]) // 1024
+    assert grown <= settings["max_slab_growth_mb"], f"unreclaimable slab grew by {grown} MB"
+    report.note(f"back {back} s after the firmware was, slab {grown:+d} MB")
 
 
 def test_connections_are_accelerated_again(nss_crash, client_load, report):

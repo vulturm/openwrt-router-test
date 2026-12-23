@@ -35,7 +35,7 @@ It takes about 25 seconds, changes nothing, and ends with a table like this:
 | `make load` | opens many connections from a phone, twice | slower for two minutes, off twice if on a dynamic VLAN |
 | `make wds` | tests the 4-address (WDS) link to a second router, and client isolation | those behind that router; one SSID, three times |
 | `make crash` | crashes the Wi-Fi firmware, checks it recovers | off three times, ~20 s each |
-| `make nss-crash` | crashes and restarts the NSS firmware | off three times, over a minute each |
+| `make nss-crash` | crashes and restarts the NSS firmware | off four times, over a minute each |
 | `make soak` | watches memory for a leak, 30 minutes | no |
 
 `make load` and `make wds` need [a phone or a second router](docs/helpers.md).

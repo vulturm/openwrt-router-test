@@ -27,7 +27,7 @@ since_start() {
 # Read after each crash: the radios log so much in a restart that the first one can be gone from dmesg by the end.
 measure() {
     crashes=$(since_start "$FIRMWARE_CRASH")
-    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|leaving it halted|failed to give vdev')
+    bad=$(dmesg | grep -cE 'Oops|BUG:|Unable to handle|leaving it halted|failed to give vdev|pagealloc:')
     echo "$1 back=$2 started=$start crashes=$crashes bad=$bad scans=$scanning" >> "$RESULT.part"
 }
 
