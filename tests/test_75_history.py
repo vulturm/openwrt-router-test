@@ -12,9 +12,9 @@ KB_PER_MB = 1024
 
 
 @pytest.fixture(scope="module")
-def runs(device, request):
+def runs(device):
     """(this run's record, the previous image's), recorded once per run."""
-    path = history.path_for(request.config.getoption("--device"))
+    path = history.path_for(device.target)
     records = history.load(path)
     current = history.snapshot(device)
     history.append(path, current)
