@@ -5,6 +5,7 @@ the helpers you have in `devtest.local.toml`:
 
     host = "root@192.0.2.10"        # the router you test
     client = "phone"                # makes the load
+    client_mac = "aa:bb:cc:dd:ee:ff"  # its Wi-Fi MAC, so the load runs only while it is on this router
     wds_peer = "root@192.0.2.20"    # connects to the tested router over 4-address Wi-Fi
 
 Each value is anything `ssh` accepts, such as `ssh://user@192.0.2.30:8022`, and
@@ -19,13 +20,17 @@ phone with Termux will do.
 
 It uploads for a minute, 24 files at a time, to a public speed test. That can be
 several GB, so do not use a metered link. `load_url` takes another server.
+If the client is on a dynamic VLAN, that VLAN's interfaces then get names without
+a number (`devtest-a`), and the upload runs again. Clients of those networks
+reconnect twice. Only files in `/tmp` change, so a reboot undoes it.
+
 `make nss-crash` uses the client too, to see that connections are accelerated
 again after the restarts.
 
 ## `make wds`: a second OpenWrt router
 
 Finds faults with the hosts behind a 4-address (WDS) link: a host that moves,
-reconnects of the link. `make aging` waits for a host that falls silent.
+reconnects of the link. `make aging` checks that a host that falls silent is kept.
 
     second router  --- 4-address Wi-Fi --->  tested router  --->  your network
 
@@ -35,6 +40,11 @@ back where it was.
 
 - Whatever is behind the second router loses its network for a few seconds, about 12 times.
 - If the tested router disappears for a minute, the second one lets go by itself, so it is not left cut off.
+
+If the second router has a radio with no interface on it, that radio also plays two
+clients of a dynamic VLAN, to see that `isolate` keeps them apart. The access point
+they join restarts three times. It must have a passphrase for that VLAN which any
+station may use.
 
 One check plays a host on your wired network and needs raw sockets. If you do
 not run it as root, name a python3 that may open them:

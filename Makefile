@@ -32,10 +32,10 @@ active: $(VENV) ## the same, and break small things and put them back
 load: $(VENV) ## open many connections from a phone or laptop (client)
 	@$(RUN) -m load
 
-wds: $(VENV) ## move a second router behind this one and test the 4-address link (wds_peer)
+wds: $(VENV) ## move a second router behind this one and test the 4-address link and client isolation (wds_peer)
 	@$(RUN) -m "wds and not aging"
 
-aging: $(VENV) ## wait for a silent host behind that router to be forgotten (6 min)
+aging: $(VENV) ## check that a silent host behind that router is kept (8 min)
 	@$(RUN) -m aging
 
 crash: $(VENV) ## crash the Wi-Fi firmware and check it recovers
