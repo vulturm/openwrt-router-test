@@ -23,9 +23,10 @@ def renamed_config(config, vlan_files):
 
 
 def write_private(device, path, text):
-    """Write a file only root may read: it holds Wi-Fi keys, so no error may show the command."""
+    """Write a file only hostapd's user may read: it holds Wi-Fi keys, so no error may show the command."""
     try:
-        written = device.ok(f"umask 077; cat > {path} <<'DEVTEST_END'\n{text}DEVTEST_END")
+        written = device.ok(f"umask 077; cat > {path} <<'DEVTEST_END' || exit 1\n{text}DEVTEST_END\n"
+                            f"chown network {path} 2>/dev/null || true")
     except RuntimeError:
         written = False
     assert written, f"could not write {path}"
