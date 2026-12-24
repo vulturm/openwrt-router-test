@@ -10,14 +10,18 @@ SENDER, NOBODY = "10.254.253.1", "10.254.253.9"
 PINGS, SIZE = 40, 1000
 JOIN_S = 60
 ANY_MAC = "00:00:00:00:00:00"
+# busybox's ip cannot set a neighbour. Run with INTERFACE ADDRESS MAC.
+SET_NEIGHBOUR = """import * as rtnl from "rtnl"; let c = rtnl.const;
+rtnl.request(c.RTM_NEWNEIGH, c.NLM_F_CREATE | c.NLM_F_REPLACE,
+    { family: c.AF_INET, dev: ARGV[0], dst: ARGV[1], lladdr: ARGV[2], state: c.NUD_PERMANENT });"""
 
 
 def with_isolation(config, bss, on):
-    """hostapd's config text with ap_isolate of one BSS set."""
+    """hostapd's config text with ap_isolate of one BSS set, without proxy_arp: hostapd starts that only on an isolated BSS."""
     lines, here = [], False
     for line in config.splitlines():
         key, _, value = line.partition("=")
-        if here and key == "ap_isolate":
+        if here and key in ("ap_isolate", "proxy_arp"):
             continue
         lines.append(line)
         if key in ("interface", "bss"):
@@ -87,7 +91,7 @@ class TwoStations:
         self.leave()
         key = self.network["passphrase"]
         psk = key if re.fullmatch(r"[0-9a-fA-F]{64}", key) else f'"{key}"'
-        ssid = self.device.bss_configs[self.network["bss"]]["ssid"].encode().hex()
+        ssid = self.device.bss_ssid(self.network["bss"]).encode().hex()
         config = (f"network={{\nssid={ssid}\nscan_ssid=1\nfreq_list={self.network['frequency']}\n"
                   f"key_mgmt=WPA-PSK WPA-PSK-SHA256\nieee80211w=1\npsk={psk}\n}}\n")
         write_private(self.router, "/tmp/devtest-sta.conf", config)
@@ -145,7 +149,7 @@ class TwoStations:
         """Percent of the frames the first station sends to the MAC `to` that the second receives."""
         sent, received = (f"/sys/class/net/{name}/statistics/{way}_bytes" for name, way in zip(STATIONS, ("tx", "rx")))
         out = self.router.sh(f"""
-            ip neigh replace {NOBODY} lladdr {to} dev {STATIONS[0]} nud permanent
+            ucode -e '{SET_NEIGHBOUR}' {STATIONS[0]} {NOBODY} {to}
             sent=$(cat {sent}); received=$(cat {received})
             for n in $(seq {PINGS}); do ping -c 1 -W 1 -s {SIZE} -I {STATIONS[0]} {NOBODY} >/dev/null 2>&1 & done
             wait; sleep 1

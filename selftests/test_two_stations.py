@@ -2,7 +2,7 @@
 
 from devtest.two_stations import passphrase_for, station_macs, with_isolation
 
-CONFIG = "interface=a\nap_isolate=1\nssid=x\nbss=b\nssid=y\nap_isolate=1\nbss=c\nap_isolate=1\n"
+CONFIG = "interface=a\nap_isolate=1\nssid=x\nbss=b\nssid=y\nap_isolate=1\nproxy_arp=1\nbss=c\nap_isolate=1\n"
 
 
 def test_only_the_named_bss_changes_its_isolation():
