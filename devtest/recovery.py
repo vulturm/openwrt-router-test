@@ -61,9 +61,32 @@ wait_network() {
     done
 }
 
+# The kernel log without the lines the NSS firmware leaves when it crashes: up to a thousand, enough to
+# push everything else out of dmesg.
+follow_kernel_log() {
+    mkfifo "$KERNEL_LOG.pipe"
+    cat /dev/kmsg > "$KERNEL_LOG.pipe" &
+    follower=$!
+    trap 'kill $follower; rm -f "$KERNEL_LOG.pipe"' EXIT
+    awk '/^[0-9]/ && !/;.*  fw\[[0-9]+\]/ {
+        split($0, field, ",")
+        printf "[%d.%06d] %s\n", int(field[3] / 1000000), field[3] % 1000000, substr($0, index($0, ";") + 1)
+        fflush()
+    }' < "$KERNEL_LOG.pipe" > "$KERNEL_LOG" &
+}
+
 # How many kernel log lines since $start match.
 since_start() {
-    dmesg | grep -E "$1" | sed -n 's/^\[ *\([0-9]*\)\..*/\1/p' | awk -v start="$start" '$1 >= start' | wc -l
+    grep -E "$1" "$KERNEL_LOG" | sed -n 's/^\[ *\([0-9]*\)\..*/\1/p' | awk -v start="$start" '$1 >= start' | wc -l
+}
+
+# The longest the NSS firmware took to start again after it crashed since $start; empty when it did not crash.
+nss_restart_s() {
+    awk -v start="$start" '{ at = substr($0, 2) + 0 }
+        at < start { next }
+        /core [0-9]+ has crashed/ { crashed = at; longest += 0; seen = 1 }
+        /core [0-9]+ booted/ && crashed { if (at - crashed > longest) longest = at - crashed; crashed = 0 }
+        END { if (crashed) longest = 999; if (seen) printf "%d", longest + 0.5 }' "$KERNEL_LOG"
 }
 
 # Scan every channel on $SCAN_ON. That takes over a second, so the scans still run when this returns;
@@ -104,11 +127,11 @@ def wait_since_last_crash(device):
 def run_detached(device, name, gateway, script):
     """Run `script` on the device and return what it left in $RESULT."""
     path = f"/tmp/devtest-{name}"
-    head = (f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\n"
+    head = (f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\nKERNEL_LOG={path}.log\n"
             f"GUARD={guard.PID}\nGIVE_UP_S={GIVE_UP_S}\n"
             f"SCAN_ON='{' '.join(scan_interfaces(device.bsses(), device.uplink))}'\n")
-    copied = device.ok(f"rm -f {path}.result {path}.result.part; "
-                       f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}{script}\nEND\nsh -n {path}.sh")
+    copied = device.ok(f"rm -f {path}.result {path}.result.part {path}.log {path}.log.pipe; "
+                       f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}follow_kernel_log\nsleep 1\n{script}\nEND\nsh -n {path}.sh")
     assert copied, "could not copy the script to the device"
     boot_before = device.boot_id()
     assert device.ok(f"setsid sh {path}.sh >/dev/null 2>&1 </dev/null &"), "could not start the script on the device"

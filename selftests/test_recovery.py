@@ -39,9 +39,23 @@ def test_only_a_running_scan_counts(tmp_path):
     assert run_functions(tmp_path, body, "123") == "1\n"
 
 
+def with_kernel_log(tmp_path, lines, body):
+    (tmp_path / "kernel.log").write_text("".join(f"{line}\n" for line in lines))
+    return run_functions(tmp_path, f"KERNEL_LOG={tmp_path}/kernel.log\nstart=200\n{body}", "123").strip()
+
+
 def test_only_lines_since_the_crash_count(tmp_path):
-    body = "dmesg() { printf '[   10.1] BUG: old\\n[  200.5] BUG: new\\n[  201.0] fine\\n'; }\nstart=200\nsince_start 'BUG:'"
-    assert run_functions(tmp_path, body, "123").strip() == "1"
+    lines = ["[10.1] BUG: old", "[200.5] BUG: new", "[201.0] fine"]
+    assert with_kernel_log(tmp_path, lines, "since_start 'BUG:'") == "1"
+
+
+def test_the_longest_nss_restart_since_the_crash_counts(tmp_path):
+    old = ["[10.0] nss: core 0 has crashed", "[90.0] nss: core 0 booted"]
+    lines = old + ["[201.0] nss: core 0 has crashed", "[203.2] nss: core 0 booted",
+                   "[210.0] nss: core 0 has crashed", "[221.0] nss: core 0 booted"]
+    assert with_kernel_log(tmp_path, lines, "nss_restart_s") == "11"
+    assert with_kernel_log(tmp_path, lines[:3], "nss_restart_s") == "999"
+    assert with_kernel_log(tmp_path, old, "nss_restart_s") == ""
 
 
 def test_waiting_for_the_network_has_an_end(tmp_path):

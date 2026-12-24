@@ -17,12 +17,11 @@ MIN_BUFFERS_BACK = 0.9
 BUFFER_KB = 4
 
 SCRIPT = r"""
-# Read at every step: the radios log so much in a restart that the first one is gone from dmesg by the end.
 measure() {
-    booted=$(dmesg | sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' | tail -1)
+    booted=$(sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' "$KERNEL_LOG" | tail -1)
     bad=$(since_start 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted|pagealloc:')
     logged=$(since_start 'coredump: firmware log follows')
-    ceiling=$(dmesg | sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' | tail -1)
+    ceiling=$(sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' "$KERNEL_LOG" | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
     echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted logged=$logged bad=$bad at=$(seconds) scans=$scanning" >> "$RESULT.part"
