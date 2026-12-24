@@ -21,10 +21,11 @@ SCRIPT = r"""
 measure() {
     booted=$(dmesg | sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' | tail -1)
     bad=$(since_start 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted|pagealloc:')
+    logged=$(since_start 'coredump: firmware log follows')
     ceiling=$(dmesg | sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
-    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted bad=$bad at=$(seconds) scans=$scanning" >> "$RESULT.part"
+    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted logged=$logged bad=$bad at=$(seconds) scans=$scanning" >> "$RESULT.part"
 }
 
 start=0
@@ -108,6 +109,14 @@ def test_the_nss_really_stopped(nss_crash, report):
     assert all(steps[name]["running"] == 1 for name in RUNNING_AGAIN), "the NSS was not running after a step"
     boots = [steps[name].get("booted", 0) for name in ("before", *RUNNING_AGAIN)]
     assert all(a < b for a, b in zip(boots, boots[1:])), f"it last booted {boots} s after the kernel at each step"
+
+
+def test_the_firmware_log_is_kept(nss_crash, report):
+    """Each fault leaves the log of the NSS firmware in the kernel log"""
+    _, steps = nss_crash
+    missing = [name for name in ("fault-1", "fault-2") if not steps[name].get("logged")]
+    if missing:
+        report.warn(f"no firmware log after {', '.join(missing)}: older drivers print none for a requested fault")
 
 
 def test_buffer_ceiling_is_unchanged(nss_crash, report):
