@@ -4,6 +4,10 @@ Checks an OpenWrt router after you flash it, so you find out what broke before
 your Wi-Fi clients do. It logs in over SSH, asks short questions and prints a
 table. Nothing gets installed on the router.
 
+To also build the image and flash it, see
+[openwrt-router-dev](https://github.com/vulturm/openwrt-router-dev), which runs these
+tests after each deploy.
+
 ## Quick start
 
 You need Python 3 and a router that accepts your SSH key. Write its address
