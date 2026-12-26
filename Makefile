@@ -11,9 +11,9 @@ VENV := .venv
 NAMED := $(if $(CLIENT),DEVTEST_CLIENT="$(CLIENT)") $(if $(WDS_PEER),DEVTEST_WDS_PEER="$(WDS_PEER)")
 PYTEST := $(NAMED) $(VENV)/bin/pytest
 RUN := $(PYTEST) -q --device "$(HOST)" $(if $(ONLY),-k "$(ONLY)")
-WITH_ACTIVE := -m "not soak and not crash and not nss_crash and not wds and not load"
+WITH_ACTIVE := -m "not soak and not crash and not nss_crash and not wds and not load and not roam"
 
-.PHONY: help test active load wds aging crash nss-crash soak list selftest clean
+.PHONY: help test active load roam wds aging crash nss-crash soak list selftest clean
 
 help: ## list the commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -31,6 +31,9 @@ active: $(VENV) ## the same, and break small things and put them back
 
 load: $(VENV) ## open many connections from a phone or laptop (client)
 	@$(RUN) -m load
+
+roam: $(VENV) ## send a phone or laptop to another access point and check it comes back (client)
+	@$(RUN) -m roam
 
 wds: $(VENV) ## move a second router behind this one and test the 4-address link and client isolation (wds_peer)
 	@$(RUN) -m "wds and not aging"
