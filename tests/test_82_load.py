@@ -2,11 +2,10 @@
 
 # Run with `make load`. It uploads up to a few GB from the client.
 
-import time
-
 import pytest
 
 from devtest.vlan_names import RenamedVlans
+from devtest.waiting import wait_until
 
 pytestmark = pytest.mark.load
 
@@ -35,20 +34,13 @@ def vlan_of(device, mac):
     return None
 
 
-def wait_until(true, seconds):
-    deadline = time.monotonic() + seconds
-    while not (found := true()) and time.monotonic() < deadline:
-        time.sleep(3)
-    return found
-
-
 @pytest.fixture
 def renamed_vlans(device, settings):
     """The client's VLAN interfaces under names without a number, and back."""
     mac = settings["client_mac"].lower()
     if not mac:
         pytest.skip("the client's Wi-Fi MAC is not given (client_mac)")
-    if not wait_until(lambda: vlan_of(device, mac) is not None, settings["client_wait_s"]):
+    if not wait_until(lambda: vlan_of(device, mac) is not None, settings["client_wait_s"], every=3):
         pytest.skip(f"the client {mac} is not on this device")
     vid = vlan_of(device, mac)
     if not vid:
@@ -70,7 +62,7 @@ def test_a_vlan_interface_needs_no_number_in_its_name(device, settings, renamed_
 
     def its_interface():
         return next((name for name in names if device.station_on(name, mac)), None)
-    interface = wait_until(its_interface, settings["client_wait_s"])
+    interface = wait_until(its_interface, settings["client_wait_s"], every=3)
     assert interface, f"the client did not come to {' or '.join(names)}"
     load = client_load()
     refused_node = [line for line in device.kernel_log_after(log) if "NSS node for" in line]
