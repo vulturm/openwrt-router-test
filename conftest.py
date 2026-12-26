@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import warnings
 
 import pytest
 import testinfra
@@ -109,7 +110,7 @@ def client_load(device, settings):
 
 @pytest.fixture(scope="module")
 def iperf_server():
-    """An iperf3 server on this machine for the device to send to, or None without iperf3 here."""
+    """The port of an iperf3 server on this machine for the device to send to, or None when there can be none."""
     if not shutil.which("iperf3"):
         yield None
         return
@@ -117,7 +118,9 @@ def iperf_server():
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(0.5)
     if server.poll() is not None:
-        pytest.skip(f"iperf3 cannot listen on port {IPERF_PORT} of this machine: is another test running?")
+        warnings.warn(f"iperf3 cannot listen on port {IPERF_PORT} of this machine: is another test running?")
+        yield None
+        return
     try:
         yield IPERF_PORT
     finally:
