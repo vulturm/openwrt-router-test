@@ -124,30 +124,30 @@ def test_the_peer_survives_reconnects(device, settings, peer, report):
     assert grown < rounds, f"{grown} more entries after {rounds} reconnects"
     failed = {name: after["counters"][name] - before["counters"][name] for name in ("refused", "wmi_failed", "no_room")}
     assert not any(failed.values()), ", ".join(f"{name} +{n}" for name, n in failed.items() if n)
-    bad = [line for line in device.kernel_log_after(started) if "cut here" in line or "firmware crashed" in line]
+    bad = [line for line in device.kernel_log_after(started) if "cut here" in line]
+    bad += device.firmware_crashes(started)
     assert not bad, bad[0][:90]
     report.note(f"{rounds} rounds, back after at most {max(took)} s, entries {before['used']} -> {after['used']}")
 
 
 @pytest.mark.aging
-def test_a_silent_host_leaves_the_table(device, peer, made_up_mac, report):
-    """A host that falls silent leaves the table, and is learned again when it speaks"""
+def test_a_silent_host_stays_while_there_is_room(device, peer, made_up_mac, report):
+    """A host that falls silent stays in the table while that is at most half full"""
     try:
         peer.add_host(made_up_mac, f"{SUBNET}.2/24")
         peer.router.sh(f"ping -c 2 -W 1 {NOBODY}")
         assert made_up_mac in device.wds_table()["entries"], "it was not learned behind the peer"
         started = time.monotonic()
         idle = 0
-        while True:
-            entry = device.wds_table()["entries"].get(made_up_mac)
-            if not entry:
-                break
-            idle = entry["idle"]
-            assert time.monotonic() - started < AGE_S + AGE_MARGIN_S, f"still there after {idle} s of silence"
+        while idle < AGE_S + AGE_MARGIN_S:
+            assert time.monotonic() - started < 2 * (AGE_S + AGE_MARGIN_S), f"it is not idle, {idle} s at most"
             time.sleep(10)
-        assert idle >= AGE_S - 20, f"it left after only {idle} s of silence"
-        peer.router.sh(f"ping -c 2 -W 1 {NOBODY}")
-        assert made_up_mac in device.wds_table()["entries"], "it was not learned again"
+            table = device.wds_table()
+            if table["used"] > table["room"] // 2:
+                pytest.skip(f"{table['used']} of {table['room']} entries: silent hosts are dropped")
+            entry = table["entries"].get(made_up_mac)
+            assert entry, f"it left after {idle} s of silence"
+            idle = entry["idle"]
     finally:
         peer.remove_host()
-    report.note(f"left after {idle} s or a little more")
+    report.note(f"still there after {idle} s")

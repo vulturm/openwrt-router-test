@@ -13,7 +13,7 @@ def ath11k(device):
 
 def test_firmware_has_not_crashed(device, report):
     """The Wi-Fi firmware has not crashed since boot"""
-    crashes = device.dmesg("firmware crashed")
+    crashes = device.firmware_crashes()
     if crashes:
         report.warn(f"{len(crashes)} crashes since boot (expected only after a crash test)")
 

@@ -28,7 +28,7 @@ def window(device, settings):
                 "flows": device.nss_flow_counters() if device.nss_debugfs else {},
                 "ppe": device.ppe_offload_counters(),
                 "wds": (device.wds_table() or {}).get("counters", {}),
-                "kernel": device.kernel_log_position()}
+                "kernel": device.uptime_s()}
     before = read()
     time.sleep(settings["delta_window_s"])
     return before, read(), settings["delta_window_s"]
@@ -52,7 +52,7 @@ def test_no_new_datapath_errors(window, report):
 def test_no_new_kernel_warnings(device, window):
     """No new kernel warnings"""
     before, after, seconds = window
-    new = [line for line in device.kernel_log_since(before["kernel"])
+    new = [line for line in device.kernel_log_after(before["kernel"])
            if any(w in line for w in ("WARNING:", "cut here", "Oops", "BUG:"))]
     assert not new, f"in {seconds} s: {new[0][:90]}"
 

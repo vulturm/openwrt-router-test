@@ -2,9 +2,15 @@
 
 | | `make crash` | `make nss-crash` |
 |---|---|---|
-| What it breaks | the Wi-Fi firmware, once | the NSS firmware twice, then stops and starts it |
-| Clients drop | once, ~20 s | three times, over a minute each |
+| What it breaks | the Wi-Fi firmware, four times | the NSS firmware twice, stops and starts it, then faults it with its file missing |
+| Clients drop | three times, ~20 s each | four times, over a minute each |
 | Needs | ath11k debugfs | an NSS driver with a `fault` file in debugfs |
+
+The second crash of each comes while the radios scan, except the one with the
+uplink: a recovery also has to end a scan the firmware never finished.
+
+The last step of `make crash` crashes the firmware twice in a row, the second
+time while the radios still restart from the first.
 
 After each step the network must come back, with the same access points and TX
 power, and nothing bad in the kernel log. `nss-crash` also checks that the
@@ -41,3 +47,7 @@ settings (`sysupgrade -b`) all the same.
 
 If the guard cannot start, the tests that need it do not run. It cannot help a
 kernel that has stopped: keep a hand near the power plug.
+
+A kernel built with `CONFIG_PAGE_POISONING` and started with `page_poison=1` also
+finds memory that a firmware writes to after it was freed. Both commands fail on
+its `pagealloc:` lines.

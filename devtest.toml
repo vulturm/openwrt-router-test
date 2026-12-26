@@ -18,6 +18,8 @@ min_nss_buffer_reserve = 10240   # NSS buffers left for connections once the rec
 
 # The load from a Wi-Fi client (make load, make nss-crash).
 client = ""                       # an SSH destination on this device's Wi-Fi, with curl; empty = no load
+client_mac = ""                   # its Wi-Fi MAC: the load runs only while it is on this device; empty = not checked
+client_wait_s = 120               # how long it may take to come to this device
 load_url = "https://speed.cloudflare.com/__up"   # takes the uploads
 load_seconds = 60
 load_min_connections = 300        # fewer than this reaching the NSS says nothing

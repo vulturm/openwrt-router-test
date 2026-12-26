@@ -186,7 +186,8 @@ def test_wifi_firmware_builds_name_device_and_build():
 
 
 def test_nss_firmware_loaded_against_the_default_link():
-    log = "[ 23.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-12.5.bin, line 12.5\n"
+    log = ("[ 23.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-11.4.bin, line 11.4\n"
+           "[ 99.0] nss-wifi-drv 39000000.nss: loaded qca-nss0-retail-12.5.bin, line 12.5\n")
     device = Device(FakeHost({"readlink": "qca-nss0-retail-12.5.bin", "retail": log}))
     assert device.nss_firmware_loaded() == ("qca-nss0-retail-12.5.bin", "qca-nss0-retail-12.5.bin")
 
@@ -230,6 +231,17 @@ def test_kernel_log_after_an_uptime():
     device = Device(FakeHost({"dmesg": NSS_KERNEL_LOG}))
     assert len(device.kernel_log_after(22)) == 3
     assert len(device.kernel_log_after(23)) == 1
+
+
+def test_firmware_crashes_on_a_soc_and_on_pci():
+    log = """[  208.869549] ath11k c000000.wifi: simulating firmware assert crash
+[  209.168747] remoteproc remoteproc0: crash detected in q6wcss: type fatal error
+[  209.168755] remoteproc remoteproc0: handling crash #1 in q6wcss
+[  300.000001] ath11k_pci 0000:01:00.0: firmware crashed: MHI_CB_EE_RDDM
+"""
+    device = Device(FakeHost({"dmesg": log}))
+    assert len(device.firmware_crashes()) == 2
+    assert len(device.firmware_crashes(250)) == 1
 
 
 def test_nss_connections_pushed_adds_routed_and_bridged():

@@ -70,7 +70,7 @@ def test_uplink_recovers_from_a_block_ack_reset(device, settings, uplink_station
     if device.module_param("ath11k", "peer_ps_state") is None:
         pytest.skip("this build's ath11k may hang on an aggr_mode write")
     before = median_upload(device, iperf_server)
-    kernel_before = device.kernel_log_position()
+    started = device.uptime_s()
     try:
         assert device.write(f"{uplink_station}/aggr_mode", 1), "could not switch aggr_mode to manual"
         assert device.write(f"{uplink_station}/delba", f"{BLOCK_ACK_TID} 1 1"), "could not send the delba"
@@ -83,7 +83,7 @@ def test_uplink_recovers_from_a_block_ack_reset(device, settings, uplink_station
     assert restored, "could not put aggr_mode back to auto"
     loss = device.ping_loss(settings["gateway"] or device.default_gateway(), settings["ping_count"])
     assert loss == 0, f"{loss:g}% of pings lost after the reset"
-    failures = [line for line in device.kernel_log_since(kernel_before)
+    failures = [line for line in device.kernel_log_after(started)
                 if "failed to send delba" in line or "failed to send addba" in line]
     assert not failures, failures[0][:90]
     after = median_upload(device, iperf_server)
