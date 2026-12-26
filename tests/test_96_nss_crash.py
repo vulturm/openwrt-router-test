@@ -83,7 +83,8 @@ def nss_crash(device, settings):
     if not device.nss_debugfs or not device.has(f"{device.nss_debugfs}/fault"):
         pytest.skip("this build cannot fault the NSS on request")
     recovery.wait_since_last_crash(device)
-    before = {"uptime": device.uptime_s(), "power": device.tx_powers(), "bsses": device.bsses()}
+    before = {"uptime": device.uptime_s(), "power": device.tx_powers(), "bsses": device.bsses(),
+              "shapers": set(device.nss_shapers())}
     if not device.sh(f"cat {FIRMWARE_NAME}"):
         pytest.skip("this build does not name its NSS firmware")
     script = (f"NSS={device.nss_debugfs}\nSETTLE={SETTLE_S}\nNAME={FIRMWARE_NAME}\nMISSING={MISSING_S}\n"
@@ -160,6 +161,16 @@ def test_every_bss_and_tx_power_is_back(device, nss_crash):
     after = device.tx_powers()
     changed = [f"{i} {p} -> {after.get(i)} dBm" for i, p in before["power"].items() if after.get(i) != p]
     assert not changed, ", ".join(changed)
+
+
+def test_every_shaper_is_back(device, nss_crash, report):
+    """Every NSS shaper is set up again after the crash"""
+    before, _ = nss_crash
+    if not before["shapers"]:
+        pytest.skip("no NSS shaper before the crash")
+    missing = recovery.shapers_missing(device, before["shapers"])
+    assert not missing, f"not set up again: {', '.join(sorted(missing))}"
+    report.note(", ".join(sorted(before["shapers"])))
 
 
 def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash, report):

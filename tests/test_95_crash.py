@@ -75,7 +75,8 @@ def crash(device, settings):
     if not device.has("/sys/kernel/debug/ath11k"):
         pytest.skip("no ath11k debugfs")
     recovery.wait_since_last_crash(device)
-    before = {"uptime": device.uptime_s(), "power": device.tx_powers(), "bsses": device.bsses()}
+    before = {"uptime": device.uptime_s(), "power": device.tx_powers(), "bsses": device.bsses(),
+              "shapers": set(device.nss_shapers())}
     result = recovery.run_detached(device, "crash", settings["gateway"] or device.default_gateway(), SCRIPT)
     return before, recovery.parse_steps(result)
 
@@ -122,6 +123,16 @@ def test_tx_power_is_unchanged(device, crash):
     after = device.tx_powers()
     changed = {i: f"{p} -> {after.get(i)}" for i, p in before["power"].items() if after.get(i) != p}
     assert not changed, ", ".join(f"{i} {c} dBm" for i, c in changed.items())
+
+
+def test_every_shaper_is_back(device, crash, report):
+    """Every NSS shaper is set up again after the crash"""
+    before, _ = crash
+    if not before["shapers"]:
+        pytest.skip("no NSS shaper before the crash")
+    missing = recovery.shapers_missing(device, before["shapers"])
+    assert not missing, f"not set up again: {', '.join(sorted(missing))}"
+    report.note(", ".join(sorted(before["shapers"])))
 
 
 def test_no_kernel_oops_in_the_recovery(crash, report):

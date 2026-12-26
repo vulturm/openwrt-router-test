@@ -9,6 +9,9 @@ import time
 import pytest
 
 from devtest import guard
+from devtest.waiting import wait_until
+
+SHAPERS_BACK_S = 30  # whoever sets them up looks for the interface every few seconds
 
 # More than 3 NSS errors in 10 minutes leave the NSS firmware halted, so crash
 # tests keep this far apart; any crash tool can share /tmp/last-crash-test.
@@ -198,6 +201,12 @@ def warn_of_log_gaps(steps, report):
     gaps = [name for name, step in steps.items() if step.get("gaps")]
     if gaps:
         report.warn(f"kernel log lines were lost before they could be read, by: {', '.join(gaps)}")
+
+
+def shapers_missing(device, before, seconds=SHAPERS_BACK_S):
+    """The names in `before` that still have no NSS shaper after `seconds`."""
+    wait_until(lambda: before <= set(device.nss_shapers()), seconds)
+    return before - set(device.nss_shapers())
 
 
 def parse_steps(text):

@@ -116,3 +116,22 @@ def test_a_reboot_fails_with_the_reason_the_device_saved(monkeypatch):
     monkeypatch.setattr(recovery.time, "sleep", lambda s: None)
     with pytest.raises(pytest.fail.Exception, match="did not come back after NSS fault 1"):
         recovery.wait_result(Rebooting("b"), "nss-crash", "a")
+
+
+class ShaperDevice:
+    """A device whose shapers come back one read at a time."""
+    def __init__(self, *reads):
+        self.reads = list(reads)
+
+    def nss_shapers(self):
+        return dict.fromkeys(self.reads.pop(0) if len(self.reads) > 1 else self.reads[0])
+
+
+def test_a_shaper_that_comes_back_later_is_not_missing(monkeypatch):
+    monkeypatch.setattr("devtest.waiting.time.sleep", lambda s: None)
+    device = ShaperDevice([], ["sta0"], ["sta0", "sta0:in"])
+    assert recovery.shapers_missing(device, {"sta0", "sta0:in"}) == set()
+
+
+def test_a_shaper_that_stays_away_is_named():
+    assert recovery.shapers_missing(ShaperDevice(["sta0"]), {"sta0", "sta0:in"}, seconds=0) == {"sta0:in"}
