@@ -24,6 +24,14 @@ load_url = "https://speed.cloudflare.com/__up"   # takes the uploads
 load_seconds = 60
 load_min_connections = 300        # fewer than this reaching the NSS says nothing
 
+# Latency under load (make latency).
+latency_server = ""               # an iperf3 server across the uplink, as address or address:port; empty = this machine
+latency_seconds = 15              # of pings, for each direction of load
+latency_rounds = 1                # the median of this many counts
+max_added_latency_ms = 100        # under load, 95% of the time: more than this above the idle latency fails
+shaper_off = ""                   # a command that stops the shaper, e.g. "/etc/init.d/sqm stop"; empty = do not compare
+shaper_on = ""                    # the command that starts it again, e.g. "/etc/init.d/sqm start"
+
 # A 4-address station of this device (make wds, make aging).
 wds_peer = ""                     # an OpenWrt router whose Wi-Fi uplink may be moved here; empty = none
 wds_reconnects = 10

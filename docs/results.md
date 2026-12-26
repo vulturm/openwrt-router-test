@@ -22,6 +22,27 @@ The limits are in `devtest.toml`, each with a comment. To change one:
 
 The gateway to ping is the router's default route unless you set `gateway`.
 
+## Latency under load
+
+`make latency` pings the gateway while iperf3 fills the link: upload, download, then
+both at once. It shows the median and the latency that 95% of packets stay under.
+High numbers mean that packets wait in a long queue (bufferbloat).
+
+The link that is measured is the one between the router and the iperf3 server. That
+server is this machine, unless you name another. If this machine is on the router's
+LAN, name one beyond the uplink:
+
+    latency_server = "192.0.2.50:5201"
+
+To see what a shaper gains, say how to switch it. It is started again afterwards,
+also when a check fails:
+
+    shaper_off = "/etc/init.d/sqm stop"
+    shaper_on = "/etc/init.d/sqm start"
+
+A shaper on the router controls only what the router sends. A slow download is queued
+on the other side of the link.
+
 ## Comparing with the previous image
 
 Each run is saved in `results/<router>/history.jsonl`. The last suite compares

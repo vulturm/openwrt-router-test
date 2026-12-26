@@ -18,6 +18,7 @@ from devtest import config, guard, load
 from devtest.device import Device
 
 SSH_OPTIONS = "-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR"
+IPERF_PORT = 5299
 COLOURS = {"PASS": "green", "WARN": "yellow", "FAIL": "red", "SKIP": "white"}
 
 
@@ -49,7 +50,7 @@ def guarded(request):
     """Keep a guard on the device while a module runs that can cut it off."""
     marks = {mark.name for mark in request.node.iter_markers()}
     crashes = marks & {"crash", "nss_crash"}
-    if not crashes and not marks & {"active", "load", "wds"}:
+    if not crashes and not marks & {"active", "load", "latency", "wds"}:
         yield
         return
     device, settings = request.getfixturevalue("device"), request.getfixturevalue("settings")
@@ -104,6 +105,24 @@ def client_load(device, settings):
                 "received_mb": (device.station_rx_bytes() - bytes_before) // 1000000,
                 "refused": refused() - refused_before}
     return run
+
+
+@pytest.fixture(scope="module")
+def iperf_server():
+    """An iperf3 server on this machine for the device to send to, or None without iperf3 here."""
+    if not shutil.which("iperf3"):
+        yield None
+        return
+    server = subprocess.Popen(["iperf3", "-s", "-p", str(IPERF_PORT)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.5)
+    if server.poll() is not None:
+        pytest.skip(f"iperf3 cannot listen on port {IPERF_PORT} of this machine: is another test running?")
+    try:
+        yield IPERF_PORT
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
 
 
 @pytest.fixture(scope="session")

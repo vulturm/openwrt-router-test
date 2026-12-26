@@ -30,6 +30,10 @@ or its file:
     make load
     make nss-crash
 
+**Calls and games stutter while something uploads:**
+
+    make latency
+
 **You changed something about 4-address (WDS) links:**
 
     make wds
