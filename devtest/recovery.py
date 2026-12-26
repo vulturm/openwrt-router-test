@@ -15,6 +15,7 @@ from devtest import guard
 PAUSE_S = 630
 LAST_CRASH = "/tmp/last-crash-test"
 MAX_SILENCE_S = 900
+LOG_STOPPED = "kernel-log-stopped"
 GIVE_UP_S = 400         # a link that answers now and then keeps the guard quiet; past its 300 s all the same
 
 # For the scripts: `mark_crash STEP` right before a crash, then `wait_network`,
@@ -65,19 +66,53 @@ wait_network() {
 # push everything else out of dmesg.
 follow_kernel_log() {
     mkfifo "$KERNEL_LOG.pipe"
-    cat /dev/kmsg > "$KERNEL_LOG.pipe" &
+    read_kernel_log > "$KERNEL_LOG.pipe" &
     follower=$!
     trap 'kill $follower; rm -f "$KERNEL_LOG.pipe"' EXIT
-    awk '/^[0-9]/ && !/;.*  fw\[[0-9]+\]/ {
+    awk '/^[0-9]/ {
         split($0, field, ",")
-        printf "[%d.%06d] %s\n", int(field[3] / 1000000), field[3] % 1000000, substr($0, index($0, ";") + 1)
+        number = field[2] + 0
+        if (seen && number <= newest) next
+        stamp = sprintf("[%d.%06d]", int(field[3] / 1000000), field[3] % 1000000)
+        if (seen && number > newest + 1) print stamp " devtest: " number - newest - 1 " lines overwritten unread"
+        seen = 1
+        newest = number
+        if ($0 !~ /;.*  fw\[[0-9]+\]/) print stamp " " substr($0, index($0, ";") + 1)
         fflush()
     }' < "$KERNEL_LOG.pipe" > "$KERNEL_LOG" &
 }
 
+# cat ends when the kernel overwrites the line it was about to read; a new one starts at the oldest line left.
+read_kernel_log() {
+    trap 'kill $reader; exit' TERM
+    while :; do
+        cat /dev/kmsg &
+        reader=$!
+        wait $reader
+    done
+}
+
+# Wait until $KERNEL_LOG holds everything logged so far; leaves LOG_STOPPED in the result when it does not get there.
+catch_up_kernel_log() {
+    marks=$((marks + 1))
+    echo "<7>devtest: mark $$-$marks." > /dev/kmsg
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if grep -q "devtest: mark $$-$marks\." "$KERNEL_LOG"; then
+            return
+        fi
+        sleep 1
+    done
+    echo "$LOG_STOPPED" >> "$RESULT.part"
+}
+
+# How many times since $start lines were lost before they could be read.
+log_gaps() {
+    since_start 'devtest: [0-9]+ lines overwritten unread'
+}
+
 # How many kernel log lines since $start match.
 since_start() {
-    grep -E "$1" "$KERNEL_LOG" | sed -n 's/^\[ *\([0-9]*\)\..*/\1/p' | awk -v start="$start" '$1 >= start' | wc -l
+    grep -E "$1" "$KERNEL_LOG" | awk -v start="$start" 'substr($0, 2) + 0 >= start' | wc -l
 }
 
 # The longest the NSS firmware took to start again after it crashed since $start; empty when it did not crash.
@@ -128,14 +163,17 @@ def run_detached(device, name, gateway, script):
     """Run `script` on the device and return what it left in $RESULT."""
     path = f"/tmp/devtest-{name}"
     head = (f"GATEWAY={gateway}\nRESULT={path}.result\nSTEP={guard.STEP}\nKERNEL_LOG={path}.log\n"
-            f"GUARD={guard.PID}\nGIVE_UP_S={GIVE_UP_S}\n"
+            f"GUARD={guard.PID}\nGIVE_UP_S={GIVE_UP_S}\nLOG_STOPPED={LOG_STOPPED}\n"
             f"SCAN_ON='{' '.join(scan_interfaces(device.bsses(), device.uplink))}'\n")
     copied = device.ok(f"rm -f {path}.result {path}.result.part {path}.log {path}.log.pipe; "
-                       f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}follow_kernel_log\nsleep 1\n{script}\nEND\nsh -n {path}.sh")
+                       f"cat > {path}.sh <<'END'\n{head}{FUNCTIONS}follow_kernel_log\n{script}\nEND\nsh -n {path}.sh")
     assert copied, "could not copy the script to the device"
     boot_before = device.boot_id()
     assert device.ok(f"setsid sh {path}.sh >/dev/null 2>&1 </dev/null &"), "could not start the script on the device"
-    return wait_result(device, name, boot_before)
+    result = wait_result(device, name, boot_before)
+    if LOG_STOPPED in result:
+        pytest.fail("the copy of the kernel log stopped during the test, so what happened is not known")
+    return result
 
 
 def wait_result(device, name, boot_before):
@@ -153,6 +191,13 @@ def wait_result(device, name, boot_before):
             pass  # testinfra raises when SSH cannot connect: the network is still down
         time.sleep(4)
     pytest.fail(f"no result after {MAX_SILENCE_S // 60} minutes")
+
+
+def warn_of_log_gaps(steps, report):
+    """Say so when the kernel log is incomplete: what is missing may be an oops."""
+    gaps = [name for name, step in steps.items() if step.get("gaps")]
+    if gaps:
+        report.warn(f"kernel log lines were lost before they could be read, by: {', '.join(gaps)}")
 
 
 def parse_steps(text):

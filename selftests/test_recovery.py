@@ -58,6 +58,32 @@ def test_the_longest_nss_restart_since_the_crash_counts(tmp_path):
     assert with_kernel_log(tmp_path, old, "nss_restart_s") == ""
 
 
+FAKE_KMSG = r"""
+cat() {
+    if [ ! -e "$KERNEL_LOG.ended" ]; then
+        touch "$KERNEL_LOG.ended"
+        printf '6,1,1000000,-;one\n4,2,2000000,-;nss:  fw[3] noise\n6,3,3000000,-;three\n'
+        return 1
+    fi
+    printf '6,3,3000000,-;three\n6,7,7500000,-;seven\n'
+    exec sleep 60
+}
+follow_kernel_log
+"""
+
+
+def test_the_kernel_log_is_followed_past_a_read_error(tmp_path):
+    body = f"{FAKE_KMSG}\nsleep 1\ncommand cat $KERNEL_LOG"
+    assert with_kernel_log(tmp_path, [], body).splitlines() == [
+        "[1.000000] one", "[3.000000] three", "[7.500000] devtest: 3 lines overwritten unread", "[7.500000] seven"]
+
+
+def test_a_kernel_log_that_stopped_is_reported(tmp_path):
+    body = f"RESULT={tmp_path}/result\nLOG_STOPPED={recovery.LOG_STOPPED}\nsleep() {{ :; }}\ncatch_up_kernel_log"
+    with_kernel_log(tmp_path, ["[201.0] fine"], body)
+    assert (tmp_path / "result.part").read_text() == f"{recovery.LOG_STOPPED}\n"
+
+
 def test_waiting_for_the_network_has_an_end(tmp_path):
     assert run_functions(tmp_path, "mark_crash one; wait_network; echo back=$back", "123") == "back=0\n"
 

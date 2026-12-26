@@ -21,9 +21,10 @@ NSS_RESTART_S = 5  # it takes 2 to 3 s
 
 SCRIPT = f"SETTLE={SETTLE_S}\nRESTART_MS={RESTART_MS}\nFIRMWARE_CRASH='{FIRMWARE_CRASH}'" + r"""
 measure() {
+    catch_up_kernel_log
     crashes=$(since_start "$FIRMWARE_CRASH")
     bad=$(since_start 'Oops|BUG:|Unable to handle|leaving it halted|failed to give vdev|pagealloc:')
-    echo "$1 back=$2 started=$start crashes=$crashes bad=$bad scans=$scanning nss=$(nss_restart_s)" >> "$RESULT.part"
+    echo "$1 back=$2 started=$start crashes=$crashes bad=$bad scans=$scanning nss=$(nss_restart_s) gaps=$(log_gaps)" >> "$RESULT.part"
 }
 
 assert_firmware() {
@@ -101,9 +102,8 @@ def test_the_nss_restarts_soon(crash, report):
     """The NSS firmware is back soon when it crashes with the Wi-Fi firmware"""
     _, steps = crash
     took = {name: steps[name]["nss"] for name in CRASHES if "nss" in steps[name]}
-    slow = [name for name, s in took.items() if s > NSS_RESTART_S]
     said = ", ".join(f"{name} {s} s" for name, s in took.items())
-    if slow:
+    if any(s > NSS_RESTART_S for s in took.values()):
         report.warn(f"slow: {said}")
     else:
         report.note(f"it crashed too: {said}" if took else "it did not crash")
@@ -124,8 +124,9 @@ def test_tx_power_is_unchanged(device, crash):
     assert not changed, ", ".join(f"{i} {c} dBm" for i, c in changed.items())
 
 
-def test_no_kernel_oops_in_the_recovery(crash):
+def test_no_kernel_oops_in_the_recovery(crash, report):
     """The recovery left no oops, BUG, halted NSS firmware or interface the NSS firmware did not take"""
     _, steps = crash
     seen = [name for name in CRASHES if steps[name]["bad"]]
     assert not seen, f"in the kernel log after: {', '.join(seen)}"
+    recovery.warn_of_log_gaps(steps, report)

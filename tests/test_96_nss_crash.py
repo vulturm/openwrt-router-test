@@ -18,13 +18,14 @@ BUFFER_KB = 4
 
 SCRIPT = r"""
 measure() {
+    catch_up_kernel_log
     booted=$(sed -n 's/^\[ *\([0-9]*\)\..*core 0 booted.*/\1/p' "$KERNEL_LOG" | tail -1)
     bad=$(since_start 'Oops|BUG:|Unable to handle|cut here|WARNING:|leaving it halted|pagealloc:')
     logged=$(since_start 'coredump: firmware log follows')
     ceiling=$(sed -n 's/.*payload pool set to \([0-9]*\):.*/\1/p' "$KERNEL_LOG" | tail -1)
     buffers=$(sed -n 's/^buffers in firmware custody: \([0-9]*\).*/\1/p' "$NSS/rx")
     slab=$(awk '/^SUnreclaim/ {print $2}' /proc/meminfo)
-    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted logged=$logged bad=$bad at=$(seconds) scans=$scanning" >> "$RESULT.part"
+    echo "$1 back=$2 running=$(cat "$NSS/boot") ceiling=$ceiling buffers=$buffers slab=$slab booted=$booted logged=$logged bad=$bad at=$(seconds) scans=$scanning gaps=$(log_gaps)" >> "$RESULT.part"
 }
 
 start=0
@@ -161,7 +162,7 @@ def test_every_bss_and_tx_power_is_back(device, nss_crash):
     assert not changed, ", ".join(changed)
 
 
-def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash):
+def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash, report):
     """The recovery left no oops, warning or halted NSS firmware"""
     before, steps = nss_crash
     seen = {name: steps[name]["bad"] for name in RUNNING_AGAIN if steps[name]["bad"]}
@@ -170,6 +171,7 @@ def test_no_kernel_oops_in_the_nss_recovery(device, nss_crash):
     later = set(device.kernel_log_after(steps["restarted"]["at"]))
     bad = [line for line in device.kernel_log_after(before["uptime"]) if line not in later and any(w in line for w in words)]
     assert not bad, bad[0][:90]
+    recovery.warn_of_log_gaps(steps, report)
 
 
 def test_a_missing_firmware_is_survived(nss_crash, settings, report):
