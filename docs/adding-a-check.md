@@ -32,6 +32,7 @@ sample of the output to `selftests/` and run `make selftest`, which needs no rou
 | `devtest/refusal.py` | keeps a client off this router for a while |
 | `devtest/waiting.py` | waits until something is true |
 | `devtest/latency.py` | the load and the pings of `make latency` |
+| `devtest/shaper.py` | switches the shaper off for a while |
 | `devtest/vlan_names.py` | other names for the VLAN interfaces, and back |
 | `devtest/two_stations.py` | two clients of a VLAN, played by the second router |
 | `devtest/wds_peer.py`, `devtest/responder.py` | moving the second router here, and the made-up hosts |

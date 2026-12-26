@@ -24,18 +24,19 @@ The gateway to ping is the router's default route unless you set `gateway`.
 
 ## Latency under load
 
-`make latency` pings the gateway while iperf3 fills the link: upload, download, then
-both at once. It shows the median and the latency that 95% of packets stay under.
-High numbers mean that packets wait in a long queue (bufferbloat).
+`make latency` pings an iperf3 server while iperf3 fills the link to it: upload, download,
+then both at once. It shows the median and the latency that 95% of packets stay under.
+High numbers mean that packets wait in a long queue (bufferbloat). A lost ping counts as 1 s.
 
 The link that is measured is the one between the router and the iperf3 server. That
 server is this machine, unless you name another. If this machine is on the router's
-LAN, name one beyond the uplink:
+LAN, name one beyond the uplink that answers pings:
 
     latency_server = "192.0.2.50:5201"
 
-To see what a shaper gains, say how to switch it. It is started again afterwards,
-also when a check fails:
+To see what a shaper gains, say how to switch it. The upload is measured three times
+without it and three times with it, in turn, because a Wi-Fi uplink varies. It is started
+again afterwards, also when a check fails; if the router cannot be reached, it does that by itself:
 
     shaper_off = "/etc/init.d/sqm stop"
     shaper_on = "/etc/init.d/sqm start"

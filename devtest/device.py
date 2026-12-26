@@ -370,6 +370,26 @@ class Device:
             below """ + route)
         return self.uplink in below
 
+    def beyond_uplink(self, address):
+        """False if packets to `address` leave another way than those to the internet, None if that cannot be told."""
+        def way(to):
+            route = self.sh(f"ip -4 route get {to} 2>/dev/null | head -1")
+            port = re.search(r" dev (\S+)", route)
+            return port and port.group(1), re.search(r" via (\S+)", route)
+        gateway = self.default_gateway()
+        port, via = way(address)
+        if not port or not gateway:
+            return None
+        if port != way(gateway)[0]:
+            return False
+        if not self.uplink or not self.reached_over_wifi():
+            return None
+        # The uplink is one port of a bridge: the address may be behind another port of it.
+        hop = via.group(1) if via else address
+        mac = re.search(r"lladdr (\S+)", self.sh(f"ping -c 1 -W 1 {hop} >/dev/null; ip -4 neigh show {hop}"))
+        ports = mac and re.findall(r" dev (\S+)", self.sh(f"bridge fdb show | grep -i '^{mac.group(1)} '"))
+        return any(port.split(".")[0] == self.uplink for port in ports) if ports else None
+
     def station_rx_bytes(self):
         """Bytes received from the stations now on every access point."""
         text = self.sh("for i in $(iw dev | awk '/Interface/{i=$2} /type AP/{print i}'); do"
