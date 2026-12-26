@@ -45,6 +45,28 @@ def test_uplink_is_shaped(device, shapers, report):
     report.note(f"{shaper['rate'] // 1000} Mbit/s")
 
 
+def test_the_download_is_shaped_too(device, shapers, report):
+    """What the Wi-Fi uplink receives has a firmware queue of its own"""
+    state = (device.json_file(AUTORATE_STATE) or {}).get("devices", {}).get(device.uplink, {})
+    if "download" not in state:
+        pytest.skip("nothing on this device shapes the download")
+    name = f"{device.uplink}:in"
+    assert name in shapers, f"no shaper on {name}"
+    report.note(f"{shapers[name].get('rate', 0) // 1000} Mbit/s")
+
+
+def test_the_shaper_rates_are_steered(device, shapers, report):
+    """The driver takes the shaper rates, and the reflector answers the probes they are set from"""
+    state = (device.json_file(AUTORATE_STATE) or {}).get("devices", {}).get(device.uplink, {})
+    if "state" not in state:
+        pytest.skip("this build does not say how its rates are steered")
+    states = {"upload": state["state"], "download": state.get("download", {}).get("state")}
+    refused = [name for name, said in states.items() if said == "refused"]
+    assert not refused, f"the driver refused the rate of the {' and '.join(refused)}"
+    if "no_reply" in states.values():
+        report.warn("no rate limit: the reflector does not answer ICMP timestamp requests")
+
+
 def test_shaped_queues_stay_short(shapers, report):
     """No shaped queue holds more than its codel interval of traffic"""
     # backlog_ms: what a packet queued now waits at the shaper's rate. The

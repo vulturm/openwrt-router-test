@@ -161,6 +161,13 @@ def test_nss_shapers_are_read_per_device():
     assert shaper["peak_sojourn_ms"] == 1
 
 
+def test_the_shaper_of_what_an_uplink_receives_has_a_name_of_its_own():
+    lines = "phy2-sta0 if=35 rate=403480\nphy2-sta0:in if=39 rate=292297\n"
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "shaper": lines}))
+    assert {name: shaper["rate"] for name, shaper in device.nss_shapers().items()} == {
+        "phy2-sta0": 403480, "phy2-sta0:in": 292297}
+
+
 def test_nss_multicast_refusals_are_read_by_reason():
     text = "joins 0 leaves 0\nrefused: no_core 0 no_peer 2 host 0\nvdevs 31-32\n"
     device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss", "wifi_me": text}))
