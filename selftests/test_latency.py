@@ -31,6 +31,28 @@ def test_a_slow_ping_counts_for_as_long_as_it_took():
     assert latency.percentile(times, 75) == 100.0
 
 
+def test_lost_pings_are_counted_but_not_the_one_under_way():
+    assert latency.lost(BUSYBOX) == 0
+    assert latency.lost(BUSYBOX.replace("2 packets transmitted", "3 packets transmitted")) == 0
+    assert latency.lost(BUSYBOX.replace("seq=1 ", "seq=3 ").replace("2 packets transmitted", "5 packets transmitted")) == 2
+
+
+class Loaded:
+    def __init__(self, output):
+        self.output = output
+
+    def sh(self, command):
+        return self.output
+
+
+def test_no_answer_under_load_is_a_high_latency_not_a_failed_load():
+    silent = "15 packets transmitted, 0 packets received, 100% packet loss\n"
+    measured = latency.measure(Loaded(silent + ONE_WAY), "upload", "192.0.2.1", "192.0.2.1", 5201, 15)
+    assert measured == {"p50": latency.LOST_MS, "p95": latency.LOST_MS, "lost": 14, "mbps": 351}
+    with pytest.raises(latency.LoadFailed, match="answered no ping"):
+        latency.measure(Loaded(silent), "idle", "192.0.2.1", "192.0.2.1", 5201, 15)
+
+
 def test_even_times_give_that_time():
     assert latency.percentile([5.0] * 10, 50) == latency.percentile([5.0] * 10, 95) == 5.0
 
