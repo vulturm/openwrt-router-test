@@ -73,20 +73,23 @@ def shaper(device, settings):
         pytest.fail("shaper_on failed: the shaper may still be off")
 
 
-def test_the_shaper_lowers_latency(settings, measured, idle, shaper, report):
-    """The shaper lowers the latency of a loaded upload"""
+@pytest.mark.parametrize("direction", ["upload", "download", "both"])
+def test_the_shaper_lowers_latency(device, settings, measured, idle, shaper, direction, report):
+    """The shaper lowers the latency of a loaded link"""
+    if direction == "download" and f"{device.uplink}:in" not in device.nss_shapers():
+        pytest.skip("only the upload is shaped")
     at_most_s = 60 + settings["latency_rounds"] * (settings["latency_seconds"] + 30)
     runs = {"without": [], "with": []}
     for _ in range(SHAPER_PAIRS):
         assert shaper.off(at_most_s), "shaper_off failed"
         time.sleep(SHAPER_SETTLE_S)
-        runs["without"].append(measured("upload"))
+        runs["without"].append(measured(direction))
         assert shaper.on(), "shaper_on failed: the shaper may still be off"
         time.sleep(SHAPER_SETTLE_S)
-        runs["with"].append(measured("upload"))
+        runs["with"].append(measured(direction))
     without, shaped = ({name: statistics.median(run[name] for run in runs[which]) for name in runs[which][0]}
                        for which in ("without", "with"))
-    said = f"median/p95 {described(without)} without, {described(shaped)} with"
+    said = f"{direction}: median/p95 {described(without)} without, {described(shaped)} with"
     assert shaped["p95"] <= max(without["p95"] * SHAPER_TOLERANCE, idle["p95"] + WORTH_SHAPING_MS), said
     if without["p95"] - idle["p95"] < WORTH_SHAPING_MS:
         report.note(f"nothing to gain: {said}")

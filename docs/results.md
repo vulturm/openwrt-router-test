@@ -34,7 +34,7 @@ LAN, name one beyond the uplink that answers pings:
 
     latency_server = "192.0.2.50:5201"
 
-To see what a shaper gains, say how to switch it. The upload is measured three times
+To see what a shaper gains, say how to switch it. Each direction is measured three times
 without it and three times with it, in turn, because a Wi-Fi uplink varies. It is started
 again afterwards, also when a check fails; if the router cannot be reached, it does that by itself:
 
@@ -42,7 +42,9 @@ again afterwards, also when a check fails; if the router cannot be reached, it d
     shaper_on = "/etc/init.d/sqm start"
 
 A shaper on the router controls only what the router sends. A slow download is queued
-on the other side of the link.
+on the other side of the link. The exception is the download shaper of `nss-wifi-drv`: it
+holds the download below what the link carries, so that the senders slow down. The download
+is compared only where there is one.
 
 ## Comparing with the previous image
 
