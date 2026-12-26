@@ -3,16 +3,13 @@
 # Run with `make active`. Each check undoes what it changes, and none
 # drops a client, but the uplink may stall for a moment.
 
-import shutil
 import statistics
-import subprocess
 import time
 
 import pytest
 
 pytestmark = pytest.mark.active
 
-IPERF_PORT = 5299
 IPERF_SECONDS = 5
 MIN_UPLOAD_KEPT = 0.6     # after the reset, at least this share of the upload before it
 UPLOAD_RUNS = 3           # the mesh uplink varies about 2x between runs: their median
@@ -29,22 +26,6 @@ def uplink_station(device):
     if not path or not device.has(f"{path}/delba"):
         pytest.skip("the uplink has no ath11k station debugfs")
     return path
-
-
-@pytest.fixture(scope="module")
-def iperf_server():
-    """An iperf3 server on this machine for the device to send to, or None without iperf3 here."""
-    if not shutil.which("iperf3"):
-        yield None
-        return
-    server = subprocess.Popen(["iperf3", "-s", "-p", str(IPERF_PORT)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(0.5)
-    try:
-        yield IPERF_PORT
-    finally:
-        server.terminate()
-        server.wait(timeout=5)
 
 
 def upload(device, port):

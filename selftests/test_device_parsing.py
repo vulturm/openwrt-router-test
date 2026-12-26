@@ -279,3 +279,16 @@ def test_stations_of_a_bss():
     out = "02:00:00:00:00:01\nflags=[AUTH]\nconnected_time=40\n02:00:00:00:00:02\nconnected_time=3\n"
     assert Device(FakeHost({"all_sta": out})).bss_stations("wlan0") == [
         ("02:00:00:00:00:01", 40), ("02:00:00:00:00:02", 3)]
+
+
+def test_an_address_behind_another_bridge_port_is_not_beyond_the_uplink():
+    def beyond(port, route="192.0.2.9 dev br-lan src 192.0.2.8"):
+        return Device(FakeHost({
+            "route get 192.0.2.9": route, "route get 192.0.2.1": "192.0.2.1 dev br-lan src 192.0.2.8",
+            "awk '{print $3; exit}'": "192.0.2.1", "type managed": "phy2-sta0", "below()": "br-lan\nphy2-sta0",
+            "neigh show": "192.0.2.9 dev br-lan lladdr aa:bb:cc:dd:ee:ff REACHABLE", "sed -n 's/.* dev": "br-lan",
+            "fdb show": port and f"aa:bb:cc:dd:ee:ff dev {port} master br-lan"})).beyond_uplink("192.0.2.9")
+    assert beyond("phy2-sta0") is True
+    assert beyond("lan1") is False
+    assert beyond("") is None
+    assert beyond("phy2-sta0", route="192.0.2.9 dev eth1 src 192.0.2.8") is False
