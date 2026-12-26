@@ -539,8 +539,8 @@ class Device:
         return self.clock() - self.number(f"date -r {path} +%s", f"the age of {path}")
 
     def nss_log_position(self):
-        """How many lines the NSS firmware has logged since it started: the ones the
-        ring buffer dropped plus the sequence number of its newest line."""
+        """How many lines the NSS firmware has logged since it started: the sequence
+        number of the newest line, plus the later ones a driver that keeps the oldest dropped."""
         first_line = self.sh(f"head -1 {self.nss_debugfs}/log")
         last_line = self.sh(f"tail -1 {self.nss_debugfs}/log")
         dropped = re.search(r"\[(\d+) lines arrived faster", first_line)

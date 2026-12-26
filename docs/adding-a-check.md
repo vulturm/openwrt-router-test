@@ -28,6 +28,9 @@ sample of the output to `selftests/` and run `make selftest`, which needs no rou
 | `devtest/guard.py` | the script that reboots a router cut off from its network |
 | `devtest/recovery.py` | runs a crash on the router and waits for its result |
 | `devtest/load.py` | the uploads of `make load` |
+| `devtest/stream.py` | the open connection of `make roam` |
+| `devtest/refusal.py` | keeps a client off this router for a while |
+| `devtest/waiting.py` | waits until something is true |
 | `devtest/vlan_names.py` | other names for the VLAN interfaces, and back |
 | `devtest/two_stations.py` | two clients of a VLAN, played by the second router |
 | `devtest/wds_peer.py`, `devtest/responder.py` | moving the second router here, and the made-up hosts |

@@ -71,6 +71,12 @@ def test_nss_log_position_counts_dropped_lines():
     assert device.nss_log_position() == 12440 + 1024
 
 
+def test_nss_log_position_when_the_newest_lines_are_kept():
+    device = Device(FakeHost({"ls -d": "/sys/kernel/debug/39000000.nss",
+                              "head -1": "[12440 lines not kept]", "tail -1": "[13464] Warn: trap[739]: Calling handler."}))
+    assert device.nss_log_position() == 13464
+
+
 HOSTAPD_CONF = """interface=wlan0
 ssid2=686f6d6520f09f8fa0
 ieee80211w=2
