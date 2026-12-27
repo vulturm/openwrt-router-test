@@ -43,8 +43,8 @@ again afterwards, also when a check fails; if the router cannot be reached, it d
 
 A shaper on the router controls only what the router sends. A slow download is queued
 on the other side of the link. The exception is the download shaper of `nss-wifi-drv`: it
-holds the download below what the link carries, so that the senders slow down. The download
-is compared only where there is one.
+holds the download below what the link carries, so that the senders slow down. It sees only
+what the router forwards, not a download that ends at the router, and is then not compared.
 
 ## Comparing with the previous image
 
