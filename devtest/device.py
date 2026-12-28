@@ -390,6 +390,12 @@ class Device:
         ports = mac and re.findall(r" dev (\S+)", self.sh(f"bridge fdb show | grep -i '^{mac.group(1)} '"))
         return any(port.split(".")[0] == self.uplink for port in ports) if ports else None
 
+    def station_bytes(self, mac):
+        """(received, sent) bytes of one station, or None while it is on no interface here."""
+        text = self.sh(f"for i in $(iw dev | awk '/Interface/{{print $2}}'); do iw dev $i station get {mac} 2>/dev/null; done")
+        found = [re.search(rf"{way} bytes:\s*(\d+)", text) for way in ("rx", "tx")]
+        return tuple(int(m.group(1)) for m in found) if all(found) else None
+
     def station_rx_bytes(self):
         """Bytes received from the stations now on every access point."""
         text = self.sh("for i in $(iw dev | awk '/Interface/{i=$2} /type AP/{print i}'); do"

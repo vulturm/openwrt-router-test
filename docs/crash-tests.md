@@ -20,6 +20,19 @@ Two crash tests must be 10.5 minutes apart: after more than 3 errors in 10
 minutes the NSS firmware stays off until a reboot. A run that comes too early
 skips itself and says how long to wait.
 
+## `make stress`
+
+Crashes the Wi-Fi firmware and the NSS firmware in turn, 5.5 minutes apart, while
+a [client](helpers.md#make-stress-the-same-phone-with-iperf3) sends and receives
+through the router. `ROUNDS=10` changes how many crashes, 6 by default.
+
+A client that loses its network may move to another access point and stay there.
+So each crash waits up to 5 minutes for the client's traffic to flow through the
+router again. If it does not, the run ends there and the first check fails: a
+crash without traffic would test nothing new.
+
+Do not run it on a router that others need: they lose the network each time.
+
 ## The guard
 
 A router whose only way out is its own Wi-Fi is cut off when a test breaks that
