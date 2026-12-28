@@ -9,7 +9,10 @@ def test_nss_firmware_is_running(device):
     """The NSS firmware is running"""
     if not (device.module_loaded("qca_nss_drv") or device.module_loaded("nss_wifi_drv")):
         pytest.skip("no NSS on this build")
-    assert not device.syslog_has("leaving it halted"), "the NSS firmware was left halted"
+    if device.nss_debugfs and device.has(f"{device.nss_debugfs}/boot"):
+        assert device.sh(f"cat {device.nss_debugfs}/boot") == "1", "the NSS firmware is halted"
+    else:
+        assert not device.syslog_has("leaving it halted"), "the NSS firmware was left halted"
 
 
 def test_wifi_goes_through_the_nss(device):
