@@ -33,6 +33,7 @@ HAPPENED = {"wifi": FIRMWARE_CRASH, "nss": "core 0 booted"}
 
 SCRIPT = r"""
 start=0
+sleep 2    # until the SSH that started this has ended: the crash cuts it off
 mark_crash "$WHAT under traffic"
 crash
 sleep 5
