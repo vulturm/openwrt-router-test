@@ -8,6 +8,8 @@ import time
 
 import pytest
 
+from devtest.waiting import wait_until
+
 pytestmark = pytest.mark.active
 
 IPERF_SECONDS = 5
@@ -15,6 +17,10 @@ MIN_UPLOAD_KEPT = 0.6     # after the reset, at least this share of the upload b
 UPLOAD_RUNS = 3           # the mesh uplink varies about 2x between runs: their median
 BLOCK_ACK_TID = 0
 BLOCK_ACK_WINDOW = 256
+AUTORATE_STATE = "/tmp/nss-autorate.json"
+NO_REPLY_S = 40           # 15 s without an answer, and the state is written every 5
+ANSWERS_AGAIN_S = 20
+MIN_RATE_BACK = 0.3       # the first rates after the answers are back, against those before
 
 
 @pytest.fixture(scope="module")
@@ -93,3 +99,54 @@ def test_uplink_carries_a_fair_share_of_its_phy_rate(device, settings, iperf_ser
     assert share >= settings["min_uplink_share"], \
         f"{mbps:.0f} of {phy:.0f} Mbit/s PHY ({share:.0%}): aggregation is probably off"
     report.note(f"{mbps:.0f} of {phy:.0f} Mbit/s PHY ({share:.0%})")
+
+
+def test_a_download_shaper_on_an_access_point_is_refused(device):
+    """A download shaper on an access point is refused and leaves nothing behind"""
+    if f"{device.uplink}:in" not in device.nss_shapers() or not device.bsses():
+        pytest.skip("no download shaper, or no access point")
+    name = f"{device.bsses()[0]}:in"
+    assert not device.write(f"{device.nss_debugfs}/shaper", f"{name} rate=50000"), f"{name} was accepted"
+    assert name not in device.nss_shapers(), f"{name} was refused, yet its shaper is there"
+
+
+def steered(device):
+    """direction -> what the rate control says of it, or None on a build that does not say."""
+    state = (device.json_file(AUTORATE_STATE) or {}).get("devices", {}).get(device.uplink, {})
+    if "state" not in state:
+        return None
+    return {"upload": state, **({"download": state["download"]} if "download" in state else {})}
+
+
+def all_say(device, state):
+    now = steered(device)
+    return bool(now) and all(d["state"] == state for d in now.values())
+
+
+def test_without_answers_the_rate_is_not_limited(device, report):
+    """The shaper lifts its limit when nothing answers its probes, and sets it again after"""
+    before = steered(device)
+    if not all_say(device, "active"):
+        pytest.skip("no shaper steered by probes")
+    drop = ("nft add table inet devtest_probes && "
+            "nft 'add chain inet devtest_probes in { type filter hook input priority -300; }' && "
+            "nft add rule inet devtest_probes in icmp type timestamp-reply drop")
+    allow = "nft delete table inet devtest_probes 2>/dev/null"
+    # The device takes the rule back itself, should the tests be cut off.
+    device.ok(f"setsid sh -c 'sleep {NO_REPLY_S + 30}; {allow}' >/dev/null 2>&1 </dev/null &")
+    try:
+        if not device.ok(drop):
+            pytest.skip("no nftables on the device")
+        lifted = wait_until(lambda: all_say(device, "no_reply"), NO_REPLY_S)
+        limits = {name: s.get("rate") for name, s in device.nss_shapers().items() if s.get("rate")}
+    finally:
+        device.ok(allow)
+    assert lifted, f"still limited {NO_REPLY_S} s after the last answer"
+    assert not limits, f"no answers, yet the driver still limits {', '.join(limits)}"
+    assert wait_until(lambda: all_say(device, "active"), ANSWERS_AGAIN_S), \
+        f"no limit {ANSWERS_AGAIN_S} s after the answers came back"
+    after = steered(device)
+    low = [f"{name} {after[name]['rate_kbit'] // 1000} of {before[name]['rate_kbit'] // 1000} Mbit/s"
+           for name in before if after[name]["rate_kbit"] < MIN_RATE_BACK * before[name]["rate_kbit"]]
+    assert not low, f"the limit came back too low: {', '.join(low)}"
+    report.note(", ".join(f"{name} {d['rate_kbit'] // 1000} Mbit/s again" for name, d in after.items()))

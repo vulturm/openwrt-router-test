@@ -16,6 +16,7 @@ SHAPER_SETTLE_S = 8   # a shaper that measures its rate needs a moment after its
 SHAPER_PAIRS = 3      # without and with it in turn: a Wi-Fi uplink varies about 2x between runs
 WORTH_SHAPING_MS = 20  # less than this added by the load leaves a shaper nothing to gain
 SHAPER_TOLERANCE = 1.25
+SHAPED_PACKETS = 1000  # far fewer than any loaded download brings
 
 
 @pytest.fixture(scope="module")
@@ -73,20 +74,32 @@ def shaper(device, settings):
         pytest.fail("shaper_on failed: the shaper may still be off")
 
 
-def test_the_shaper_lowers_latency(settings, measured, idle, shaper, report):
-    """The shaper lowers the latency of a loaded upload"""
+@pytest.mark.parametrize("direction", ["upload", "download", "both"])
+def test_the_shaper_lowers_latency(device, settings, measured, idle, shaper, direction, report):
+    """The shaper lowers the latency of a loaded link"""
+    if direction == "download" and f"{device.uplink}:in" not in device.nss_shapers():
+        pytest.skip("only the upload is shaped")
+    # The NSS shapes what it forwards; a download that ends at the device may pass it by.
+    def seen():
+        return device.nss_shapers().get(f"{device.uplink}:in", {}).get("enq_pkts", 0)
+
+    if direction == "download":
+        before = seen()
+        measured("download")
+        if seen() - before < SHAPED_PACKETS:
+            pytest.skip("a download that ends at this device does not pass its download shaper")
     at_most_s = 60 + settings["latency_rounds"] * (settings["latency_seconds"] + 30)
     runs = {"without": [], "with": []}
     for _ in range(SHAPER_PAIRS):
         assert shaper.off(at_most_s), "shaper_off failed"
         time.sleep(SHAPER_SETTLE_S)
-        runs["without"].append(measured("upload"))
+        runs["without"].append(measured(direction))
         assert shaper.on(), "shaper_on failed: the shaper may still be off"
         time.sleep(SHAPER_SETTLE_S)
-        runs["with"].append(measured("upload"))
+        runs["with"].append(measured(direction))
     without, shaped = ({name: statistics.median(run[name] for run in runs[which]) for name in runs[which][0]}
                        for which in ("without", "with"))
-    said = f"median/p95 {described(without)} without, {described(shaped)} with"
+    said = f"{direction}: median/p95 {described(without)} without, {described(shaped)} with"
     assert shaped["p95"] <= max(without["p95"] * SHAPER_TOLERANCE, idle["p95"] + WORTH_SHAPING_MS), said
     if without["p95"] - idle["p95"] < WORTH_SHAPING_MS:
         report.note(f"nothing to gain: {said}")

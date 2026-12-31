@@ -9,7 +9,10 @@ def test_nss_firmware_is_running(device):
     """The NSS firmware is running"""
     if not (device.module_loaded("qca_nss_drv") or device.module_loaded("nss_wifi_drv")):
         pytest.skip("no NSS on this build")
-    assert not device.syslog_has("leaving it halted"), "the NSS firmware was left halted"
+    if device.nss_debugfs and device.has(f"{device.nss_debugfs}/boot"):
+        assert device.sh(f"cat {device.nss_debugfs}/boot") == "1", "the NSS firmware is halted"
+    else:
+        assert not device.syslog_has("leaving it halted"), "the NSS firmware was left halted"
 
 
 def test_wifi_goes_through_the_nss(device):
@@ -43,6 +46,28 @@ def test_uplink_is_shaped(device, shapers, report):
     shaper = shapers[device.uplink]
     assert shaper.get("rate", 0) > 0, "rate 0: the bucket is bypassed"
     report.note(f"{shaper['rate'] // 1000} Mbit/s")
+
+
+def test_the_download_is_shaped_too(device, shapers, report):
+    """What the Wi-Fi uplink receives has a firmware queue of its own"""
+    state = (device.json_file(AUTORATE_STATE) or {}).get("devices", {}).get(device.uplink, {})
+    if "download" not in state:
+        pytest.skip("nothing on this device shapes the download")
+    name = f"{device.uplink}:in"
+    assert name in shapers, f"no shaper on {name}"
+    report.note(f"{shapers[name].get('rate', 0) // 1000} Mbit/s")
+
+
+def test_the_shaper_rates_are_steered(device, shapers, report):
+    """The driver takes the shaper rates, and the reflector answers the probes they are set from"""
+    state = (device.json_file(AUTORATE_STATE) or {}).get("devices", {}).get(device.uplink, {})
+    if "state" not in state:
+        pytest.skip("this build does not say how its rates are steered")
+    states = {"upload": state["state"], "download": state.get("download", {}).get("state")}
+    refused = [name for name, said in states.items() if said == "refused"]
+    assert not refused, f"the driver refused the rate of the {' and '.join(refused)}"
+    if "no_reply" in states.values():
+        report.warn("no rate limit: the reflector does not answer ICMP timestamp requests")
 
 
 def test_shaped_queues_stay_short(shapers, report):

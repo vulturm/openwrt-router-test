@@ -50,7 +50,7 @@ def device(request):
 def guarded(request):
     """Keep a guard on the device while a module runs that can cut it off."""
     marks = {mark.name for mark in request.node.iter_markers()}
-    crashes = marks & {"crash", "nss_crash"}
+    crashes = marks & {"crash", "nss_crash", "stress"}
     if not crashes and not marks & {"active", "load", "latency", "wds"}:
         yield
         return

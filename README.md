@@ -37,14 +37,15 @@ It takes about 25 seconds, changes nothing, and ends with a table like this:
 | `make test` | reads the state of everything | no |
 | `make active` | also breaks small things and puts them back | short stalls |
 | `make load` | opens many connections from a phone, twice | slower for two minutes, off twice if on a dynamic VLAN |
-| `make latency` | fills the uplink and measures the latency, with and without a shaper | slower for a minute, five with a shaper |
+| `make latency` | fills the uplink and measures the latency, with and without a shaper | slower for a minute, ten to fifteen with a shaper |
 | `make wds` | tests the 4-address (WDS) link to a second router, and client isolation | those behind that router; one SSID, three times |
 | `make crash` | crashes the Wi-Fi firmware, checks it recovers | off three times, ~20 s each |
 | `make nss-crash` | crashes and restarts the NSS firmware | off four times, over a minute each |
+| `make stress` | crashes both in turn, six times, while a phone sends and receives | **off six times in half an hour**, up to two minutes each |
 | `make soak` | watches memory for a leak, 30 minutes | no |
 
 `make latency` needs `iperf3` on the router and [a server](docs/results.md#latency-under-load).
-`make load` and `make wds` need [a phone or a second router](docs/helpers.md).
+`make load`, `make stress` and `make wds` need [a phone or a second router](docs/helpers.md).
 `make help` prints every command, `make list` every check.
 
 **Before anything but `make test` and `make soak`:** a small guard script runs

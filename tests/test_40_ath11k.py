@@ -41,14 +41,21 @@ def test_airtime_is_shared_on_every_radio(device, report):
 
 
 def test_every_client_power_save_is_known(device, report):
-    """Every client's power save state is known (awake or dozing)"""
+    """The power save state of clients is known (awake or dozing)"""
     stations = device.station_power_save()
     if not stations:
         pytest.skip("no client has peer_ps_state")
-    # The firmware reports changes only, and a router behind a 4-address link never dozes.
+    # The firmware reports changes only: a router behind a 4-address link never dozes, and neither
+    # do some clients. One of those is told from tracking that does not work by the rest of its radio.
     routers = device.wds_station_interfaces()
-    untracked = [mac for _, mac, state in stations if state not in ("0", "1") and mac not in routers]
-    assert not untracked, f"not tracked: {', '.join(untracked)}"
+    radio = lambda interface: interface.split("-")[0]
+    tracked = {radio(interface) for interface, _, state in stations if state in ("0", "1")}
+    silent = [(interface, mac) for interface, mac, state in stations
+              if state not in ("0", "1") and mac not in routers]
+    untracked = [mac for interface, mac in silent if radio(interface) not in tracked]
+    assert not untracked, f"not tracked, nor is any client of the same radio: {', '.join(untracked)}"
+    if silent:
+        report.note(f"never dozed: {', '.join(mac for _, mac in silent)}")
     dozing = sum(1 for _, _, state in stations if state == "1")
     report.note(f"{dozing} of {len(stations)} dozing")
 

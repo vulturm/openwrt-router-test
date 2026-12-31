@@ -7,13 +7,14 @@ WDS_PEER ?=
 ONLY ?=
 ACTIVE ?=
 MINUTES ?= 30
+ROUNDS ?= 6
 VENV := .venv
 NAMED := $(if $(CLIENT),DEVTEST_CLIENT="$(CLIENT)") $(if $(WDS_PEER),DEVTEST_WDS_PEER="$(WDS_PEER)")
 PYTEST := $(NAMED) $(VENV)/bin/pytest
 RUN := $(PYTEST) -q --device "$(HOST)" $(if $(ONLY),-k "$(ONLY)")
-WITH_ACTIVE := -m "not soak and not crash and not nss_crash and not wds and not load and not roam and not latency"
+WITH_ACTIVE := -m "not soak and not crash and not nss_crash and not stress and not wds and not load and not roam and not latency"
 
-.PHONY: help test active load latency roam wds aging crash nss-crash soak list selftest clean
+.PHONY: help test active load latency roam wds aging crash nss-crash stress soak list selftest clean
 
 help: ## list the commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -49,6 +50,9 @@ crash: $(VENV) ## crash the Wi-Fi firmware and check it recovers
 
 nss-crash: $(VENV) ## crash and restart the NSS firmware and check it recovers
 	@$(RUN) -m nss_crash
+
+stress: $(VENV) ## crash both ROUNDS times in turn while a phone or laptop sends and receives (client, 35 min)
+	@ROUNDS=$(ROUNDS) $(RUN) -m stress
 
 soak: $(VENV) ## watch the memory for MINUTES for a leak
 	@$(RUN) -m soak --soak-minutes $(MINUTES)

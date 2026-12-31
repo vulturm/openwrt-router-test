@@ -27,6 +27,19 @@ reconnect twice. Only files in `/tmp` change, so a reboot undoes it.
 `make nss-crash` uses the client too, to see that connections are accelerated
 again after the restarts.
 
+## `make stress`: the same phone, with iperf3
+
+The client also needs `iperf3` and an address this machine can reach, and
+`client_mac` must be set. Keep it close to the tested router and on its charger:
+one that is far away stays on another access point after the first crash.
+
+If it stays away even so, name a command on this machine that restarts its Wi-Fi.
+For Termux with Termux:API:
+
+    client_wifi_restart = "ssh phone 'nohup setsid sh -c \"sleep 1; termux-wifi-enable false; sleep 4; termux-wifi-enable true\" >/dev/null 2>&1 </dev/null &'"
+
+The phone must do both steps by itself, as here: the first one ends the SSH connection.
+
 ## `make wds`: a second OpenWrt router
 
 Finds faults with the hosts behind a 4-address (WDS) link: a host that moves,
