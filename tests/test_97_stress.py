@@ -6,20 +6,22 @@
 # what `make crash` already tests: so each one waits until the traffic flows here.
 
 import os
+import subprocess
 import time
 
 import pytest
 
 from devtest import guard, recovery
 from devtest.device import FIRMWARE_CRASH
-from devtest.traffic import ClientTraffic, TrafficError, mbps
-from devtest.waiting import wait_until
+from devtest.traffic import ClientTraffic, TrafficError, mbps, wait_for_client
 
 pytestmark = pytest.mark.stress
 
 ROUNDS = int(os.environ.get("ROUNDS") or 6)
 APART_S = 330            # the driver halts the NSS firmware at the 4th error in 10 minutes
 CLIENT_BACK_S = 300
+CLIENT_AWAY_S = 75       # then its Wi-Fi is restarted
+WIFI_RESTART_S = 60
 SAMPLE_S = 4
 MIN_MBPS = 5             # each way, right before the crash
 SETTLE_S = 15
@@ -66,6 +68,23 @@ def loaded(device, mac):
     return now if now and min(now) >= MIN_MBPS else None
 
 
+def may_be_here(device, mac):
+    """False only when the device answers and does not have the client."""
+    try:
+        return device.client_connected_s(mac) is not None
+    except RuntimeError:
+        return True
+
+
+def run_here(command):
+    """Run `command` on this machine; a failure shows as a client that stays away."""
+    try:
+        subprocess.run(command, shell=True, timeout=WIFI_RESTART_S,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 @pytest.fixture(scope="module")
 def stress(device, settings):
     """What the device looked like before, and for each crash its kind, the traffic before it and what came after."""
@@ -85,13 +104,16 @@ def stress(device, settings):
             for n in range(ROUNDS):
                 time.sleep(max(0, next_at - time.monotonic()))
                 kind = kinds[n % len(kinds)]
-                traffic = wait_until(lambda: loaded(device, mac), CLIENT_BACK_S)
+                restart = settings["client_wifi_restart"]
+                traffic, restarts = wait_for_client(
+                    lambda: loaded(device, mac), lambda: not restart or may_be_here(device, mac),
+                    lambda: run_here(restart), CLIENT_BACK_S, CLIENT_AWAY_S)
                 if not traffic:
                     break
                 guard.start(device, gateway, "the crashes under traffic")  # it lives for 30 minutes
                 next_at = time.monotonic() + APART_S
                 result = recovery.run_detached(device, "stress", gateway, script(kind, device.nss_debugfs))
-                rounds.append({"kind": kind, "traffic": traffic, **recovery.parse_steps(result)["crash"]})
+                rounds.append({"kind": kind, "traffic": traffic, "restarts": restarts, **recovery.parse_steps(result)["crash"]})
     except TrafficError as error:
         pytest.skip(str(error))
     if not rounds:
@@ -109,7 +131,9 @@ def test_every_crash_came_under_traffic(stress, report):
     unseen = named(rounds, lambda r: not r["happened"])
     assert not unseen, f"the kernel log misses crash {unseen}"
     assert len(rounds) == ROUNDS, f"only {len(rounds)} of {ROUNDS}: the client did not come back to this device"
-    report.note("; ".join(f"{r['kind']} at {r['traffic'][0]:.0f} up, {r['traffic'][1]:.0f} down" for r in rounds) + " Mbit/s")
+    restarts = sum(r["restarts"] for r in rounds)
+    report.note("; ".join(f"{r['kind']} at {r['traffic'][0]:.0f} up, {r['traffic'][1]:.0f} down" for r in rounds) + " Mbit/s"
+                + (f"; the client's Wi-Fi was restarted {restarts} times" if restarts else ""))
 
 
 def test_network_comes_back(stress, settings, report):

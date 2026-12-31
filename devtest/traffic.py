@@ -3,6 +3,7 @@
 import re
 import subprocess
 import threading
+import time
 
 PORT = 5298
 SERVER = f"[i]perf3 -s -D -p {PORT}"  # for pkill -f, which would end its own shell without the brackets
@@ -25,6 +26,22 @@ def address_of(client):
 def mbps(before, after, seconds):
     """(received, sent) in Mbit/s between two (rx, tx) byte counts; none when a station came back and counts from 0."""
     return tuple(max(0, b - a) * 8 / 1e6 / seconds for a, b in zip(before, after))
+
+
+def wait_for_client(loaded, here, restart_wifi, seconds, away_s):
+    """What `loaded()` returns once the traffic flows, or None after `seconds`. Each time the client
+    has not been `here()` for `away_s`, its Wi-Fi is restarted. Returns that and how many restarts."""
+    now = time.monotonic()
+    deadline, last_here, restarts = now + seconds, now, 0
+    while not (found := loaded()) and time.monotonic() < deadline:
+        if here():
+            last_here = time.monotonic()
+        elif time.monotonic() - last_here >= away_s:
+            restart_wifi()
+            restarts += 1
+            last_here = time.monotonic()
+        time.sleep(1)
+    return found or None, restarts
 
 
 class ClientTraffic:

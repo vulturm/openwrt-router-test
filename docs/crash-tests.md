@@ -28,8 +28,10 @@ through the router. `ROUNDS=10` changes how many crashes, 6 by default.
 
 A client that loses its network may move to another access point and stay there.
 So each crash waits up to 5 minutes for the client's traffic to flow through the
-router again. If it does not, the run ends there and the first check fails: a
-crash without traffic would test nothing new.
+router again. A client that stays away for 75 seconds gets its Wi-Fi restarted, if
+you [say how](helpers.md#make-stress-the-same-phone-with-iperf3). If no traffic
+comes, the run ends there and the first check fails: a crash without traffic would
+test nothing new.
 
 Do not run it on a router that others need: they lose the network each time.
 
