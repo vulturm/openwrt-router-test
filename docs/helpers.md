@@ -33,12 +33,17 @@ The client also needs `iperf3` and an address this machine can reach, and
 `client_mac` must be set. Keep it close to the tested router and on its charger:
 one that is far away stays on another access point after the first crash.
 
-If it stays away even so, name a command on this machine that restarts its Wi-Fi.
-For Termux with Termux:API:
+If it stays away even so, name a command on this machine that brings it back. It
+has 60 seconds. For a laptop with NetworkManager:
 
-    client_wifi_restart = "ssh phone 'nohup setsid sh -c \"sleep 1; termux-wifi-enable false; sleep 4; termux-wifi-enable true\" >/dev/null 2>&1 </dev/null &'"
+    client_wifi_restart = "ssh laptop 'nohup sh -c \"sleep 1; nmcli radio wifi off; sleep 4; nmcli radio wifi on\" >/dev/null 2>&1 </dev/null &'"
 
-The phone must do both steps by itself, as here: the first one ends the SSH connection.
+The laptop must do both steps by itself, as here: the first one ends the SSH connection.
+
+On Android a Wi-Fi restart may not be enough. Android 9 leaves a network that refused
+the phone alone for 5 minutes, even across a restart. Choosing the network in the
+Wi-Fi settings ends that, and a script can do it with `adb` over a USB cable:
+`uiautomator dump` tells where the network is on the screen, `input tap` chooses it.
 
 ## `make wds`: a second OpenWrt router
 
