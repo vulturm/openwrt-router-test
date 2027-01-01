@@ -34,7 +34,7 @@ The client also needs `iperf3` and an address this machine can reach, and
 one that is far away stays on another access point after the first crash.
 
 If it stays away even so, name a command on this machine that brings it back. It
-has 60 seconds. For a laptop with NetworkManager:
+has 120 seconds. For a laptop with NetworkManager:
 
     client_wifi_restart = "ssh laptop 'nohup sh -c \"sleep 1; nmcli radio wifi off; sleep 4; nmcli radio wifi on\" >/dev/null 2>&1 </dev/null &'"
 
