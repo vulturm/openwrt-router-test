@@ -42,8 +42,8 @@ The laptop must do both steps by itself, as here: the first one ends the SSH con
 
 On Android a Wi-Fi restart may not be enough. Android 9 leaves a network that refused
 the phone alone for 5 minutes, even across a restart. Choosing the network in the
-Wi-Fi settings ends that, and a script can do it with `adb` over a USB cable:
-`uiautomator dump` tells where the network is on the screen, `input tap` chooses it.
+Wi-Fi settings ends that, and `tools/android-rejoin.sh` does it
+[with `adb` over a USB cable](adb-phone.md).
 
 ## `make wds`: a second OpenWrt router
 

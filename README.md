@@ -59,6 +59,7 @@ you cannot reach.
 - [Reading the results](docs/results.md): thresholds, comparing two images
 - [Crash tests and the guard](docs/crash-tests.md): what happens, where the logs are
 - [Testing with a phone or a second router](docs/helpers.md): for `make load` and `make wds`
+- [An Android phone on a USB cable](docs/adb-phone.md): bring it back to its Wi-Fi with `adb`
 - [Adding a check](docs/adding-a-check.md): where things are, a short example
 
 It was written for an ath11k access point with NSS offload. On other routers,
